@@ -219,6 +219,16 @@ powershell -ExecutionPolicy Bypass -File scripts\build_m9.ps1 -Clean -ExternalCu
 - Windows 未做代码签名：SmartScreen 可能提示未知发布者；目录式交付无安装器/卸载器，删除/替换 dist 目录不影响用户配置与模型。
 - 构建日志、依赖收集项（`--collect-all qwen_asr/imageio_ffmpeg/nagisa`、hidden imports、安全排除项）见 `scripts/build_m9.ps1`；轻量版外置运行库由 `scripts/prepare_m9_cuda_runtime.py` 生成。
 
+## 许可证
+
+本项目采用 **GNU General Public License v3.0（GPL-3.0-only）** 许可证，完整法律条款见 [LICENSE](LICENSE)。
+
+- 你可以自由使用、研究、修改和分发本软件；
+- 分发本软件或衍生作品时，须遵守 GPLv3 关于保留许可证与版权声明、提供对应源码以及以相同许可证共享衍生作品等要求；
+- 本软件按“现状”提供，不附带任何明示或暗示的担保，详见 LICENSE 第 15、16 条。
+
+第三方依赖（PyTorch、Qwen3-ASR、Transformers、ONNX Runtime、FFmpeg、Silero VAD 等）遵循各自项目的许可证；内置资源 `resources/vad/` 另附原始 `LICENSE` 与来源说明。模型权重不随本仓库分发，其使用须同时遵守对应模型发布方的许可条款。
+
 ## 目录
 
 ```text
