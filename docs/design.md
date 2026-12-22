@@ -1,8 +1,8 @@
 # Voice2SRT 设计文档
 
-- 版本：v0.6
+- 版本：v0.7
 - 日期：2026-12-22
-- 状态：M3 模型选择/下载 UI 流程已实现；真实识别与字幕流水线待 M4–M7 实现
+- 状态：M3 模型选择/下载 UI 流程、M4 音频解码/VAD/分块已实现；真实识别与字幕流水线待 M5–M7 实现
 - 变更记录：
   - v0.1：音频解码、本地识别、采样级时间轴、停顿断句、标点开关、SRT 输出。
   - v0.2：新增“识别模型”下拉菜单、本地模型标识“（本地）”、缺失模型确认下载、下载进度与下载完成后启用流程。
@@ -10,8 +10,9 @@
   - v0.4（依据 [M0 可行性验证报告](m0-feasibility.md)）：组件改为 `version` + 按来源分别配置 revision（ModelScope 与 Hugging Face 的 commit 哈希不通用）；ASR 与对齐阶段改为独立子进程隔离加载（同进程释放 1.7B 显存不彻底）；补充 M0 实测的中文数字输出风险。
   - v0.5（M2 实现澄清）：含 `.` 的组件 ID 在 TOML 表头中必须加引号（`[components."qwen3-asr-1.7b"]`），组件 ID 允许 `.` 但不能是 `.`/`..`；顶层未知字段归为致命配置错误；补充 M2 实现结果记录见 [M2 报告](m2-report.md)。
   - v0.6（M3 实现说明）：模型选择/开始触发的下载在后台线程准备大小信息，确认/进度/错误重试统一在一个 `DownloadDialog` 中切换阶段；“开始生成”在 M3 使用占位处理任务验证状态机与取消，真实解码/识别/字幕流水线在 M7 接入，“打开输出目录”在 M7 前保持禁用。详见 [M3 实施与验证报告](m3-report.md)。
+  - v0.7（M4 实现澄清）：`[vad]` 阈值/平滑/最小时长进入运行时配置；Silero VAD 模型随应用内置在 `resources/vad/silero_vad.onnx`；>60 s 连续语音的“两侧各带 1 秒重叠”明确为切点左块向后延伸 1 s、右块向前延伸 1 s（重叠区共 2 s），对齐单元按时间中点归属唯一分块去重；块切点规则与首尾静音处理见 [M4 实施与验证报告](m4-report.md)。
 
-相关文档：[模型选择评估](model-selection.md)、[M0 可行性验证报告](m0-feasibility.md)、[M2 实施与验证报告](m2-report.md)、[M3 实施与验证报告](m3-report.md)
+相关文档：[模型选择评估](model-selection.md)、[M0 可行性验证报告](m0-feasibility.md)、[M2 实施与验证报告](m2-report.md)、[M3 实施与验证报告](m3-report.md)、[M4 实施与验证报告](m4-report.md)
 
 ---
 
@@ -430,6 +431,7 @@ ffmpeg -hide_banner -nostdin -v error -i <input> -vn -ac 1 -ar 16000 -f f32le <t
 - 记录 `total_samples = 文件字节数 / 4`，`total_ms = samples_to_ms(total_samples)`。
 - 解码失败（损坏、空文件、无音频流）或实际无音频数据时给出明确错误，不生成空 SRT。
 - 首版只按扩展名接受 `.mp3` / `.wav`；对伪装成这两种扩展名的无法解码文件，在解码阶段报错。
+- M4 实现说明：`audio/decoder.py` 的 `decode_audio()` 返回 `DecodedAudio`（`pcm_path`、`total_samples`、`total_ms`、`open_pcm()` 只读 `numpy.memmap`）；FFmpeg 错误按“空文件 / 损坏或无法识别 / 不包含音频流 / 其他解码失败”转换为中文 `DecodeError`；支持取消（终止 FFmpeg 并清理未完成的 `.f32`）。`check_ffmpeg_available()` 在应用 `create_window()` 启动时检查随 `imageio-ffmpeg` 分发的 FFmpeg。
 
 ### 6.2 采样点时间基准
 
@@ -460,6 +462,7 @@ ms = (samples * 1000 + 8000) // 16000
 - 块边界选在语音段之间的非语音间隙内（优先靠近目标时长的长停顿中心）；切点附近不加会引入邻块语音的上下文。
 - 若一段连续语音超过 60 秒（中间没有任何可切分的非语音帧），在目标 30 秒附近能量最低的 100 ms 窗口处切分，两侧各带 1 秒重叠；对齐后按单元时间中点归属到各自块，并对重叠区重复单元去重。该路径属于异常长连续语音的兜底，必须有独立测试。
 - 块与块之间的停顿（前块最后单元到后块第一单元）同样参与停顿分类，不能只在块内判断。
+- M4 实现说明（`audio/chunk_planner.py`）：正常切点取语音段之间静音间隙中心；候选切点按时长接近 `target_s` 选择，距目标 ±2 s 内优先更长停顿，否则取最接近目标者，且任何块（含重叠扩展）不超过 `max_s`。>60 s 连续语音在目标附近 ±2 s 内按 10 ms 步长搜索能量最低的 100 ms 窗切分；切点两侧各带 1 s 重叠（`CHUNK_OVERLAP_SAMPLES`，重叠区共 2 s），`AudioChunk.owned_*` 记录单元中点归属范围，`merge_chunk_units()` 负责加分块偏移并按中点去重。无语音段或 VAD 不可用时把整段视为连续语音走同一兜底；尾部静音会使末块超过 `max_s` 时在最后一个语音段末尾截断，首部静音过长时在语音前切分。
 
 ### 7.2 VAD
 
@@ -475,6 +478,7 @@ silence_ratio = 该区间内静音帧数 / 区间总帧数
 
 - 若间隙短于一帧，直接用该帧的静音概率近似。
 - VAD 初始化或推理失败：记录警告，退化为只按 `gap` 分类；不阻塞整个任务。
+- M4 实现说明（`audio/vad.py`）：运行时配置 `[vad]` 提供 `threshold = 0.5`、`smoothing_window_frames = 5`、`min_speech_ms = 250`、`min_silence_ms = 100`；帧长 512 采样（32 ms），平滑采用居中滑动平均。模型内置在 `resources/vad/silero_vad.onnx`（来源/校验和/升级步骤见 `resources/vad/README.md`），ONNX Runtime CPU 推理，每帧输入 64 采样上下文 + 512 采样帧，携带 `state`。`VadResult` 提供原始/平滑概率、`silence_mask`、`speech_segments` 与 `silence_ratio()`（间隙短于一帧时用该帧静音概率近似）。初始化或推理异常只记录“VAD 不可用/降级”警告并返回 `available=False` 的结果，由分块与后续停顿分类降级处理。
 
 ### 7.3 停顿分类
 

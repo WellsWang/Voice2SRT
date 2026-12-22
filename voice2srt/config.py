@@ -30,12 +30,21 @@ _SETTINGS_TOP_KEYS = frozenset(
         "offline_inference",
         "pause",
         "chunking",
+        "vad",
         "layout",
         "download",
     }
 )
 _PAUSE_KEYS = frozenset({"sentence_s", "clause_s", "min_silence_ratio"})
 _CHUNKING_KEYS = frozenset({"target_s", "max_s"})
+_VAD_KEYS = frozenset(
+    {
+        "threshold",
+        "smoothing_window_frames",
+        "min_speech_ms",
+        "min_silence_ms",
+    }
+)
 _LAYOUT_KEYS = frozenset(
     {
         "max_cue_duration_s",
@@ -178,6 +187,36 @@ class ChunkingConfig:
 
 
 @dataclass(frozen=True)
+class VadConfig:
+    """Silero VAD thresholds and smoothing (design 7.2).
+
+    Frame-level probabilities (512 samples / 32 ms at 16 kHz) are smoothed
+    with a short centered moving average; frames below ``threshold`` are
+    silent. ``min_speech_ms`` drops very short blips and ``min_silence_ms``
+    controls how short a silent gap must be before speech is split.
+    """
+
+    threshold: float = 0.5
+    smoothing_window_frames: int = 5
+    min_speech_ms: int = 250
+    min_silence_ms: int = 100
+
+    def __post_init__(self) -> None:
+        _require_number("vad.threshold", self.threshold)
+        _require_int("vad.smoothing_window_frames", self.smoothing_window_frames)
+        _require_int("vad.min_speech_ms", self.min_speech_ms)
+        _require_int("vad.min_silence_ms", self.min_silence_ms)
+        if not 0.0 < float(self.threshold) < 1.0:
+            raise ValueError("vad.threshold 必须在 0 到 1 之间（不含端点）")
+        if self.smoothing_window_frames < 1:
+            raise ValueError("vad.smoothing_window_frames 必须至少为 1")
+        if self.min_speech_ms < 0:
+            raise ValueError("vad.min_speech_ms 不能为负")
+        if self.min_silence_ms < 0:
+            raise ValueError("vad.min_silence_ms 不能为负")
+
+
+@dataclass(frozen=True)
 class LayoutConfig:
     """Subtitle cue/layout limits (design 10.2)."""
 
@@ -241,6 +280,7 @@ class AppConfig:
     sample_rate: int = SAMPLE_RATE
     pause: PauseConfig = field(default_factory=PauseConfig)
     chunking: ChunkingConfig = field(default_factory=ChunkingConfig)
+    vad: VadConfig = field(default_factory=VadConfig)
     layout: LayoutConfig = field(default_factory=LayoutConfig)
     download: DownloadConfig = field(default_factory=DownloadConfig)
     keep_punctuation_default: bool = True
@@ -292,6 +332,9 @@ def _apply_settings(config: AppConfig, data: Mapping[str, Any]) -> AppConfig:
     if "chunking" in data:
         section = _read_section(data, "chunking", _CHUNKING_KEYS)
         updates["chunking"] = replace(config.chunking, **section)
+    if "vad" in data:
+        section = _read_section(data, "vad", _VAD_KEYS)
+        updates["vad"] = replace(config.vad, **section)
     if "layout" in data:
         section = _read_section(data, "layout", _LAYOUT_KEYS)
         updates["layout"] = replace(config.layout, **section)
@@ -341,6 +384,7 @@ __all__ = [
     "AppPaths",
     "PauseConfig",
     "ChunkingConfig",
+    "VadConfig",
     "LayoutConfig",
     "DownloadConfig",
     "AppConfig",

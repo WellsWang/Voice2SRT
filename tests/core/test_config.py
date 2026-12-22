@@ -13,6 +13,7 @@ from voice2srt.config import (
     DownloadConfig,
     LayoutConfig,
     PauseConfig,
+    VadConfig,
     load_app_config,
 )
 from voice2srt.core.errors import ConfigError
@@ -54,6 +55,12 @@ def test_default_config_matches_design():
     assert cfg.sample_rate == SAMPLE_RATE == 16000
     assert cfg.pause == PauseConfig(sentence_s=0.65, clause_s=0.25, min_silence_ratio=0.50)
     assert cfg.chunking == ChunkingConfig(target_s=30.0, max_s=60.0)
+    assert cfg.vad == VadConfig(
+        threshold=0.5,
+        smoothing_window_frames=5,
+        min_speech_ms=250,
+        min_silence_ms=100,
+    )
     assert cfg.layout == LayoutConfig(
         max_cue_duration_s=6.0,
         max_lines=2,
@@ -90,6 +97,11 @@ def test_load_partial_settings_overrides_only_given_values(tmp_path, user_env):
                 "sentence_s = 0.8",
                 "clause_s = 0.3",
                 "min_silence_ratio = 0.6",
+                "[vad]",
+                "threshold = 0.6",
+                "smoothing_window_frames = 3",
+                "min_speech_ms = 200",
+                "min_silence_ms = 120",
                 "[layout]",
                 "max_lines = 1",
                 "cjk_line_width = 14",
@@ -112,6 +124,12 @@ def test_load_partial_settings_overrides_only_given_values(tmp_path, user_env):
     assert cfg.download.retries_per_source == 1
     assert cfg.download.reserve_mb == 1024
     assert cfg.chunking == ChunkingConfig()
+    assert cfg.vad == VadConfig(
+        threshold=0.6,
+        smoothing_window_frames=3,
+        min_speech_ms=200,
+        min_silence_ms=120,
+    )
 
 
 @pytest.mark.parametrize(
@@ -132,6 +150,15 @@ def test_load_partial_settings_overrides_only_given_values(tmp_path, user_env):
         "[chunking]\ntarget_s = 0",
         "[chunking]\ntarget_s = 40\nmax_s = 30",
         "[chunking]\nmax_s = 301",
+        "[vad]\nthreshold = 0",
+        "[vad]\nthreshold = 1.0",
+        "[vad]\nthreshold = 'high'",
+        "[vad]\nsmoothing_window_frames = 0",
+        "[vad]\nsmoothing_window_frames = 1.5",
+        "[vad]\nmin_speech_ms = -1",
+        "[vad]\nmin_silence_ms = -1",
+        "[vad]\nunknown = 1",
+        "vad = 1",
         "[layout]\nmax_lines = 0",
         "[layout]\nmax_cue_duration_s = -1",
         "[layout]\ncjk_line_width = 0",
@@ -167,6 +194,19 @@ def test_direct_config_validation_and_tuple_normalization():
         ChunkingConfig(target_s=70, max_s=60)
     with pytest.raises(ValueError):
         LayoutConfig(cjk_line_width=0)
+    with pytest.raises(ValueError):
+        VadConfig(threshold=0.0)
+    with pytest.raises(ValueError):
+        VadConfig(threshold=1.0)
+    with pytest.raises(ValueError):
+        VadConfig(smoothing_window_frames=0)
+    with pytest.raises(ValueError):
+        VadConfig(min_speech_ms=-1)
+    with pytest.raises(ValueError):
+        VadConfig(min_silence_ms=-1)
+    with pytest.raises(ValueError):
+        VadConfig(threshold=True)  # type: ignore[arg-type]
+    assert VadConfig(threshold=0.5, smoothing_window_frames=1, min_speech_ms=0, min_silence_ms=0)
     download = DownloadConfig(source_order=["huggingface"])
     assert download.source_order == ("huggingface",)
     with pytest.raises(ValueError):

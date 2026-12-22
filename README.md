@@ -2,16 +2,17 @@
 
 本地语音转 SRT 字幕的 Windows 桌面应用（Tkinter UI，本地中文/英文/数字语音识别，未来可扩展在线模型）。
 
-> 当前进度：**M0 已完成（附条件），M1 已完成，M2 已完成，M3 已完成，M4 待开始**。当前 Tkinter 界面已支持模型选择/本地标识/确认下载/进度/取消/重试与占位处理任务（不写真实 SRT；真实识别与字幕流水线将在 M4–M7 接入）。见 [开发计划](docs/development-plan.md)。
+> 当前进度：**M0 已完成（附条件），M1 已完成，M2 已完成，M3 已完成，M4 已完成，M5 待开始**。已完成模型选择/下载界面与占位处理任务；音频前端（FFmpeg 解码为 16 kHz PCM、内置 Silero VAD、保留停顿的分块规划）已实现。真实识别/对齐与 SRT 生成将在 M5–M7 接入。见 [开发计划](docs/development-plan.md)。
 
 ## 文档
 
-- [设计文档](docs/design.md)（v0.6）
+- [设计文档](docs/design.md)（v0.7）
 - [模型选择评估](docs/model-selection.md)（v0.4）
-- [开发计划](docs/development-plan.md)（v1.4）
+- [开发计划](docs/development-plan.md)（v1.5）
 - [M0 可行性验证报告](docs/m0-feasibility.md)
 - [M2 实施与验证报告](docs/m2-report.md)
 - [M3 实施与验证报告](docs/m3-report.md)
+- [M4 实施与验证报告](docs/m4-report.md)
 
 ## 启动应用
 
@@ -48,12 +49,14 @@ voice2srt/          应用包
   tempfiles.py      临时工作目录
   logging_setup.py  日志初始化
   core/             数据模型、错误、事件、UI 状态
+  audio/            FFmpeg 解码、Silero VAD（ONNX）、分块规划与重叠单元归属
   asr/ align/       ASR / 对齐协议（具体适配器在 M5 实现）
   models/           配置驱动模型清单、本地检测、安装器、适配器注册表与测试假实现
+  ui/               Tkinter 主窗口、模型选择器、下载对话框、事件泵与控制器
   subtitle/         采样级时间换算、字幕条校验、SRT 写出
-tests/              单元测试（unit / fixture / gpu / slow 标记）
-resources/          默认模型清单模板 models.default.toml
-docs/               设计、模型评估、开发计划、M0 报告、M2 报告
+tests/              单元测试（unit / fixture / gpu / slow 标记；tests/audio 含真实模型/样例冒烟）
+resources/          默认模型清单模板 models.default.toml 与内置 VAD 模型 resources/vad/
+docs/               设计、模型评估、开发计划、M0/M2/M3/M4 报告
 scripts/            M0 环境脚本、冒烟脚本、M2 ModelScope 真实下载验证脚本
 ```
 

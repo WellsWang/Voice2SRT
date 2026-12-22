@@ -6,6 +6,7 @@ import logging
 import tkinter as tk
 from tkinter import messagebox
 
+from voice2srt.audio.decoder import check_ffmpeg_available
 from voice2srt.config import AppConfig, load_app_config
 from voice2srt.core.errors import Voice2SRTError
 from voice2srt.logging_setup import configure_logging
@@ -26,6 +27,7 @@ def create_window(
     paths = cfg.paths
     paths.ensure_directories()
     configure_logging(logging.INFO, log_file=paths.logs_dir / "voice2srt.log")
+    check_ffmpeg_available()  # fail fast with a readable error if bundled FFmpeg is unusable
     manager = ModelManager(paths, download_config=cfg.download)
     return MainWindow(
         manager,
