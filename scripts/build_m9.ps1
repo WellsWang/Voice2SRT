@@ -48,6 +48,11 @@ $specPath = Join-Path $root "build\m9\spec"
     --hidden-import soynlp `
     --hidden-import nagisa `
     --hidden-import six `
+    --exclude-module av `
+    --exclude-module numba `
+    --exclude-module llvmlite `
+    --exclude-module pandas `
+    --exclude-module torchaudio `
     (Join-Path $root "main.py")
 if ($LASTEXITCODE -ne 0) {
     throw "PyInstaller build failed with exit code $LASTEXITCODE"

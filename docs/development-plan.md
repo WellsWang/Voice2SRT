@@ -2,7 +2,7 @@
 
 - 版本：v2.0
 - 日期：2026-12-22
-- 状态：M0 已完成（附条件），M1–M8 已完成；**UAT 反馈修复已完成**（中文间空格清理、按停顿标点逐条断句、英文后中文数字转阿拉伯数字、默认单行字幕无换行）；**M9 目录式打包与交付（P1）已完成**（PyInstaller 6.22.3 onedir：`dist\Voice2SRT\Voice2SRT.exe`，约 4.95 GiB；真实 1.7B 模型 30 秒音频冒烟成功 13 条字幕；干净用户目录首次启动生成 `models.toml`、安装目录零写入；`pytest -m "not gpu"` **575 passed, 1 deselected**）；T6.7 独立中文数字 ITN 仍按验收豁免；人工听测/人工时间标注/真实鼠标与 Explorer 交互仍为待人工签字项
+- 状态：M0 已完成（附条件），M1–M8 已完成；**UAT 反馈修复已完成**（中文间空格清理、按停顿标点逐条断句、英文后中文数字转阿拉伯数字、默认单行字幕无换行）；**M9 目录式打包与交付（P1）已完成**（PyInstaller 6.22.3 onedir：`dist\Voice2SRT\Voice2SRT.exe`，安全瘦身后约 4,720.9 MiB ≈ 4.61 GiB；真实 1.7B 模型 30 秒音频冒烟成功 13 条字幕；干净用户目录首次启动生成 `models.toml`、安装目录零写入；`pytest -m "not gpu"` **575 passed, 1 deselected**）；T6.7 独立中文数字 ITN 仍按验收豁免；人工听测/人工时间标注/真实鼠标与 Explorer 交互仍为待人工签字项
 - 依据文档：
   - [设计文档](design.md)（v1.4）
   - [模型选择评估](model-selection.md)（v0.5）
@@ -322,7 +322,7 @@ M0 ─► M1 ─► M2 ─► M3 ─────────────┐
 
 ### M9 打包与交付（P1，2 人日）— 已完成
 
-> 完成记录见 [M9 打包与交付报告](m9-report.md)：`scripts/build_m9.ps1` 使用 PyInstaller 6.22.3 以 `--onedir --windowed` 生成 `dist\Voice2SRT\Voice2SRT.exe`（7,306 文件，5,187,700,411 字节 ≈ 4,947.4 MiB），打包内置 Python 3.12.10、PyTorch 2.9.1+cu128/CUDA/cuDNN、transformers/qwen_asr、onnxruntime、图像/音频依赖、FFmpeg（imageio-ffmpeg 105.4 MB）、Silero VAD ONNX 与默认 `models.default.toml` 模板；不包含模型权重（`*.safetensors` 等数量 0）与用户配置。`main.py` 增加 frozen 阶段入口 `--voice2srt-stage` 与非交互打包冒烟 `--voice2srt-smoke`；`StageRunner.build_stage_command()` 在 frozen 下自派生子进程保持 ASR/对齐隔离；修复打包缺失 `nagisa` 数据与 `six` 后的真实模型加载。当前用户环境冒烟：真实 `Qwen3-ASR-1.7B（本地）`+对齐器转写 30 秒 `e2e_clip.wav` 成功（51.2 s 墙钟/48.41 s 应用内，13 条字幕、918 字节 SRT，UTF-8 BOM+CRLF，无换行）。干净用户目录（全新 `APPDATA`/`LOCALAPPDATA` + 预置本地模型 junction）首次启动自动生成 `models.toml`/`models.last_good.toml`，真实转写成功（26.1 s 墙钟/24.45 s 应用内，13 条、918 字节）；安装目录前后逐路径+大小完全一致（7,306 文件/5,187,700,411 字节，零写入）；日志与临时目录位于用户目录且无工作区残留。`pytest -m "not gpu"`：**575 passed, 1 deselected**（新增 `tests/test_packaging.py` 6 项）。本机未在打包版重复 4.7 GB 真实下载（按 T9.2 使用预置模型目录；下载流程由 M2/M7/控制器测试覆盖）；打包体积约 4.95 GiB、无代码签名/自定义图标、无安装器/卸载器（目录式，删除 dist 不影响用户配置）作为已知限制记录。
+> 完成记录见 [M9 打包与交付报告](m9-report.md)：`scripts/build_m9.ps1` 使用 PyInstaller 6.22.3 以 `--onedir --windowed` 生成 `dist\Voice2SRT\Voice2SRT.exe`（安全瘦身后 7,130 文件，4,950,258,277 字节 ≈ 4,720.9 MiB；瘦身前 7,306 文件/4,947.4 MiB，减少 226.5 MiB），打包内置 Python 3.12.10、PyTorch 2.9.1+cu128/CUDA/cuDNN、transformers/qwen_asr、onnxruntime、FFmpeg（imageio-ffmpeg 105.4 MB）、Silero VAD ONNX 与默认 `models.default.toml` 模板；不包含模型权重（`*.safetensors` 等数量 0）与用户配置。安全瘦身通过 `--exclude-module av/numba/llvmlite/pandas/torchaudio` 实现：真实冒烟模块监控确认这些包未被加载，而 `torch/lib` 全部 CUDA/cuDNN DLL 均被真实推理加载，因此未裁减任何 CUDA 运行库。`main.py` 增加 frozen 阶段入口 `--voice2srt-stage` 与非交互打包冒烟 `--voice2srt-smoke`；`StageRunner.build_stage_command()` 在 frozen 下自派生子进程保持 ASR/对齐隔离；修复打包缺失 `nagisa` 数据与 `six` 后的真实模型加载。瘦身后干净用户目录（全新 `APPDATA`/`LOCALAPPDATA` + 预置本地 1.7B 模型 junction）首次启动自动生成 `models.toml`/`models.last_good.toml`，真实转写 30 秒 `e2e_clip.wav` 成功（46.1 s 墙钟/43.86 s 应用内，13 条字幕、918 字节 SRT，UTF-8 BOM+CRLF，无换行）；安装目录前后逐路径+大小完全一致（7,130 文件/4,950,258,277 字节，零写入）；日志与临时目录位于用户目录且无工作区残留。`pytest -m "not gpu"`：**575 passed, 1 deselected**（新增 `tests/test_packaging.py` 6 项）。本机未在打包版重复 4.7 GB 真实下载（按 T9.2 使用预置模型目录；下载流程由 M2/M7/控制器测试覆盖）；打包体积约 4,720.9 MiB、无代码签名/自定义图标、无安装器/卸载器（目录式，删除 dist 不影响用户配置）作为已知限制记录。
 
 **目标**：提供可交付的 Windows 运行形态；若延期不影响 M8 核心验收。
 
@@ -334,7 +334,7 @@ M0 ─► M1 ─► M2 ─► M3 ─────────────┐
 **退出标准**
 
 - [x] 打包产物在目标 Windows 机器可启动并完成一次真实转写（或使用已下载模型目录离线完成）。（`dist\Voice2SRT\Voice2SRT.exe` 在当前环境与干净用户目录均用真实 `Qwen3-ASR-1.7B` + 对齐器完成 30 秒音频转写，13 条字幕/918 字节 SRT；见 `docs/m9-report.md`）
-- [x] 模型权重、缓存和用户配置不会被写入安装目录；卸载/升级不会误删 `%APPDATA%` 用户配置。（安装目录 7,306 文件/5,187,700,411 字节冒烟前后完全相同；权重数 0；配置/日志/模型在 `%APPDATA%`/`%LOCALAPPDATA%`；删除或替换 dist 目录不影响用户配置）
+- [x] 模型权重、缓存和用户配置不会被写入安装目录；卸载/升级不会误删 `%APPDATA%` 用户配置。（安全瘦身后安装目录 7,130 文件/4,950,258,277 字节冒烟前后完全相同；权重数 0；配置/日志/模型在 `%APPDATA%`/`%LOCALAPPDATA%`；删除或替换 dist 目录不影响用户配置）
 - [x] 若因 PyTorch 体积或兼容性问题延期，记录原因并交付“源码环境 + 启动脚本”作为可用形态。（未触发，onedir 打包与真实冒烟通过；源码环境运行方式仍保留）
 
 ---

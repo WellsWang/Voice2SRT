@@ -45,10 +45,10 @@
 
 ## 5. M9 打包与干净环境冒烟
 
-- 目录式打包产物：`dist\Voice2SRT\Voice2SRT.exe`（7,306 文件，5,187,700,411 字节 ≈ 4,947.4 MiB；`Voice2SRT.exe` SHA256 `FE891BD9CB4954C2F696B354C7E33A31693F00FF4D6F9E869E83AA50FC7AE7F5`），内置 FFmpeg/Silero VAD/默认模型模板，模型权重数为 0。
-- 当前环境真实冒烟：真实 `Qwen3-ASR-1.7B（本地）`+对齐器转写 30 秒 `e2e_clip.wav` 成功，墙钟 51.2 s/应用内 48.41 s，13 条字幕、918 字节 SRT，UTF-8 BOM+CRLF，单行无换行。
-- 干净用户目录冒烟（全新 `APPDATA`/`LOCALAPPDATA` + 预置本地模型 junction）：首次启动自动生成 `models.toml`/`models.last_good.toml`；真实转写成功（26.1 s 墙钟/24.45 s 应用内，13 条、918 字节）；安装目录前后逐路径+大小完全一致（零写入）；日志/临时目录在用户目录且无工作区残留；未重复 4.7 GB 真实下载（按 T9.2 使用预置模型目录）。
-- 详见 [M9 打包与交付报告](m9-report.md)。已知限制：包体积约 4.95 GiB、无代码签名/自定义图标、目录式无安装器/卸载器。
+- 目录式打包产物：`dist\Voice2SRT\Voice2SRT.exe`（安全瘦身后 7,130 文件，4,950,258,277 字节 ≈ 4,720.9 MiB；`Voice2SRT.exe` SHA256 `31A2BAB7E8B0ACCD4EDBB147B24358044D514F520F4AB716F47AFC8DCABFF3F3`），内置 FFmpeg/Silero VAD/默认模型模板，模型权重数为 0。
+- 安全瘦身：通过 `--exclude-module av/numba/llvmlite/pandas/torchaudio` 排除运行时未加载模块，体积 4,947.4→4,720.9 MiB（-226.5 MiB）；真实推理加载了全部 `torch/lib` CUDA/cuDNN DLL，因此未裁减任何 CUDA 运行库。
+- 瘦身后干净用户目录冒烟（全新 `APPDATA`/`LOCALAPPDATA` + 预置本地 1.7B 模型 junction）：首次启动自动生成 `models.toml`/`models.last_good.toml`；真实转写成功（真实 `Qwen3-ASR-1.7B`+对齐器，46.1 s 墙钟/43.86 s 应用内，13 条、918 字节 SRT，UTF-8 BOM+CRLF，单行无换行）；安装目录前后逐路径+大小完全一致（零写入）；日志/临时目录在用户目录且无工作区残留；未重复 4.7 GB 真实下载（按 T9.2 使用预置模型目录）。
+- 详见 [M9 打包与交付报告](m9-report.md)。已知限制：包体积约 4,720.9 MiB（约 4.61 GiB）、无代码签名/自定义图标、目录式无安装器/卸载器。
 
 ## 6. 结论
 
