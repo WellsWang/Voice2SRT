@@ -2,14 +2,15 @@
 
 本地语音转 SRT 字幕的 Windows 桌面应用（Tkinter UI，本地中文/英文/数字语音识别，未来可扩展在线模型）。
 
-> 当前进度：**M0 已完成（附条件），M1 已完成，M2 待开始**。应用界面与模型推理流水线尚未实现，见 [开发计划](docs/development-plan.md)。
+> 当前进度：**M0 已完成（附条件），M1 已完成，M2 已完成，M3 待开始**。应用界面与模型推理流水线尚未实现，见 [开发计划](docs/development-plan.md)。
 
 ## 文档
 
-- [设计文档](docs/design.md)（v0.4）
+- [设计文档](docs/design.md)（v0.5）
 - [模型选择评估](docs/model-selection.md)（v0.4）
-- [开发计划](docs/development-plan.md)（v1.1）
+- [开发计划](docs/development-plan.md)（v1.3）
 - [M0 可行性验证报告](docs/m0-feasibility.md)
+- [M2 实施与验证报告](docs/m2-report.md)
 
 ## 开发环境
 
@@ -38,10 +39,12 @@ voice2srt/          应用包
   logging_setup.py  日志初始化
   core/             数据模型、错误、事件、UI 状态
   asr/ align/       ASR / 对齐协议（具体适配器在 M5 实现）
+  models/           配置驱动模型清单、本地检测、安装器、适配器注册表与测试假实现
   subtitle/         采样级时间换算、字幕条校验、SRT 写出
 tests/              单元测试（unit / fixture / gpu / slow 标记）
-docs/               设计、模型评估、开发计划、M0 报告
-scripts/            M0 环境脚本与冒烟脚本
+resources/          默认模型清单模板 models.default.toml
+docs/               设计、模型评估、开发计划、M0 报告、M2 报告
+scripts/            M0 环境脚本、冒烟脚本、M2 ModelScope 真实下载验证脚本
 ```
 
 > `samples/` 中的大体积音频仅保留在本地，不纳入 Git；`artifacts/`、`.venv312/` 同样被忽略。

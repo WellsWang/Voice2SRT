@@ -30,8 +30,25 @@ class DecodeError(Voice2SRTError):
     """FFmpeg failed to decode the audio into PCM."""
 
 
+class ModelNotFoundError(Voice2SRTError):
+    """The requested enabled model is not present in the active catalog."""
+
+
 class ModelDownloadError(Voice2SRTError):
     """A model component could not be downloaded or verified."""
+
+
+class InsufficientDiskSpaceError(ModelDownloadError):
+    """Not enough free disk space for the missing components plus reserve."""
+
+    def __init__(self, required_bytes: int, free_bytes: int, path: Path | str) -> None:
+        self.required_bytes = required_bytes
+        self.free_bytes = free_bytes
+        self.path = Path(path)
+        super().__init__(
+            f"磁盘空间不足：需要约 {required_bytes / 1024**2:.1f} MB"
+            f"（含预留），可用约 {free_bytes / 1024**2:.1f} MB（{self.path}）"
+        )
 
 
 class DownloadCancelled(Voice2SRTError):
@@ -85,7 +102,9 @@ __all__ = [
     "ModelCatalogError",
     "InvalidAudioError",
     "DecodeError",
+    "ModelNotFoundError",
     "ModelDownloadError",
+    "InsufficientDiskSpaceError",
     "DownloadCancelled",
     "ModelLoadError",
     "ModelOutOfMemoryError",

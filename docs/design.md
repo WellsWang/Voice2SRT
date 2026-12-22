@@ -1,15 +1,16 @@
 # Voice2SRT 设计文档
 
-- 版本：v0.4
+- 版本：v0.5
 - 日期：2026-12-22
-- 状态：设计定稿，待实现
+- 状态：M2 后端已按本设计实现，待 M3 接入界面
 - 变更记录：
   - v0.1：音频解码、本地识别、采样级时间轴、停顿断句、标点开关、SRT 输出。
   - v0.2：新增“识别模型”下拉菜单、本地模型标识“（本地）”、缺失模型确认下载、下载进度与下载完成后启用流程。
   - v0.3：模型清单改为外置可配置文件 `models.toml`；保存配置后无需重启即可在下拉菜单中看到新增/修改的模型；补充配置校验、失效回退与适配器边界。
   - v0.4（依据 [M0 可行性验证报告](m0-feasibility.md)）：组件改为 `version` + 按来源分别配置 revision（ModelScope 与 Hugging Face 的 commit 哈希不通用）；ASR 与对齐阶段改为独立子进程隔离加载（同进程释放 1.7B 显存不彻底）；补充 M0 实测的中文数字输出风险。
+  - v0.5（M2 实现澄清）：含 `.` 的组件 ID 在 TOML 表头中必须加引号（`[components."qwen3-asr-1.7b"]`），组件 ID 允许 `.` 但不能是 `.`/`..`；顶层未知字段归为致命配置错误；补充 M2 实现结果记录见 [M2 报告](m2-report.md)。
 
-相关文档：[模型选择评估](model-selection.md)、[M0 可行性验证报告](m0-feasibility.md)
+相关文档：[模型选择评估](model-selection.md)、[M0 可行性验证报告](m0-feasibility.md)、[M2 实施与验证报告](m2-report.md)
 
 ---
 
@@ -163,7 +164,7 @@ schema_version = 1
 # ---------- 组件：可下载的权重仓库 ----------
 # version 是本地版本键（目录名 + 完成标记）；任一来源的 revision 或内容变化时必须同步递增/更换。
 # 两个来源的 revision 各自独立：ModelScope 与 Hugging Face 的 commit 哈希互不通用（M0 实测）。
-[components.qwen3-asr-1.7b]
+[components."qwen3-asr-1.7b"]
 kind = "asr"
 adapter = "qwen3_asr"
 version = "2026-12-22-m0"
@@ -172,7 +173,7 @@ revision_modelscope = "a04930dbe5419bfee073f7cade734f572689a3a8"
 repo_huggingface = "Qwen/Qwen3-ASR-1.7B"
 revision_huggingface = "7278e1e70fe206f11671096ffdd38061171dd6e5"
 
-[components.qwen3-asr-0.6b]
+[components."qwen3-asr-0.6b"]
 kind = "asr"
 adapter = "qwen3_asr"
 version = "2026-12-22-m0"
@@ -181,7 +182,7 @@ revision_modelscope = "4ce9cc728b473a5aedbe7b6e1ea45646316824dc"
 repo_huggingface = "Qwen/Qwen3-ASR-0.6B"
 revision_huggingface = "5eb144179a02acc5e5ba31e748d22b0cf3e303b0"
 
-[components.qwen3-forced-aligner-0.6b]
+[components."qwen3-forced-aligner-0.6b"]
 kind = "aligner"
 adapter = "qwen3_forced_aligner"
 version = "2026-12-22-m0"
@@ -213,7 +214,7 @@ sort_order = 20
 | 位置 | 字段 | 必填 | 说明 |
 |---|---|---|---|
 | 顶层 | `schema_version` | 是 | 配置格式版本，首版为 `1` |
-| 组件 | 表名 `components.<component_id>` | 是 | `component_id` 全局唯一，只能包含字母、数字、`-`、`_` |
+| 组件 | 表名 `components."<component_id>"` | 是 | `component_id` 全局唯一，只能包含字母、数字、`.`、`-`、`_`，且不能是 `.` 或 `..`；ID 含 `.` 时 TOML 表头必须加引号（如 `[components."qwen3-asr-1.7b"]`），否则会被解析为嵌套表 |
 | 组件 | `kind` | 是 | `asr` 或 `aligner` |
 | 组件 | `adapter` | 是 | 适配器名称，必须在代码中已注册；首版可用 `qwen3_asr`、`qwen3_forced_aligner` |
 | 组件 | `version` | 是 | 应用自定义的稳定版本键，只能含字母、数字、`.`、`-`、`_`；作为本地目录名与完成标记的版本依据。同一组件的内容、任一来源 revision 或仓库变化时必须同步更换 `version`；不随上游变动 |
@@ -260,7 +261,7 @@ sort_order = 20
 
 | 级别 | 情况 | 处理 |
 |---|---|---|
-| 致命：整份配置不生效 | TOML 语法错误；`schema_version` 缺失或不支持；顶层结构不是表；文件不可读 | 保留上一次有效清单快照；若启动时没有有效快照，则使用 `models.last_good.toml`，再没有则只读使用内置 `resources/models.default.toml`。不覆盖、不“自动修复”用户文件 |
+| 致命：整份配置不生效 | TOML 语法错误；`schema_version` 缺失/类型错误/不支持；顶层包含未知字段；顶层或 `components`/`models` 结构不是表/表数组；文件不可读或不是 UTF-8 | 保留上一次有效清单快照；若启动时没有有效快照，则使用 `models.last_good.toml`，再没有则只读使用内置 `resources/models.default.toml`。不覆盖、不“自动修复”用户文件 |
 | 条目：仅该模型无效 | 模型 `id` 缺失/重复；`display_name` 为空；`enabled` 非布尔；`components` 为空或引用不存在的组件；依赖组件 `adapter` 未注册、`kind` 不合法、`version` 为空或含非法字符；没有任何完整来源对（每个来源的 `repo_*` 与 `revision_*` 必须成对出现且至少有一对）；某来源的仓库或 revision 为空；模型内 ASR 组件不是恰好一个；或按适配器能力需要对齐器时未恰配一个对齐组件（首版两个适配器均需要） | 只排除该模型，其他有效启用模型照常显示；错误提示包含模型 `id`/配置位置和原因 |
 | 警告：仍可加载 | 多个模型 `recommended = true`（取排序最靠前者为默认并警告）；任一 `revision_*` 使用 `main`/`master`/`HEAD`/`latest` 等浮动引用（允许加载，但提示结果可能随上游变化，并提醒 `version` 需要随内容变化而更新）；两个模型 `display_name` 相同 | 记录警告并在模型状态提示中标注；不阻止使用 |
 

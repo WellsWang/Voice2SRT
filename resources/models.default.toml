@@ -1,0 +1,59 @@
+# Voice2SRT 默认模型清单
+# 首次启动时由应用复制到 %APPDATA%\Voice2SRT\models.toml；之后升级不会覆盖用户修改。
+# 只修改本文件即可增删/改名/排序/禁用模型，无需改代码或重启应用。
+#
+# 组件字段：
+#   kind                     "asr" 或 "aligner"
+#   adapter                  已注册适配器名称（首版：qwen3_asr / qwen3_forced_aligner）
+#   version                  本地版本键（本地目录名 + complete.json 版本）；修改内容或任一来源 revision 时必须更换
+#   repo_* / revision_*      每个来源独立配置，必须成对出现；两个来源的 commit 哈希互不通用
+#
+# 模型字段：id、display_name、components、enabled、recommended、sort_order
+# 注意：组件 ID 含 "." 时，TOML 表头必须加引号，例如 [components."qwen3-asr-1.7b"]。
+
+schema_version = 1
+
+# ---------- 组件：可下载的权重仓库（M0 实测修订组合） ----------
+[components."qwen3-asr-1.7b"]
+kind = "asr"
+adapter = "qwen3_asr"
+version = "2026-12-22-m0"
+repo_modelscope = "Qwen/Qwen3-ASR-1.7B"
+revision_modelscope = "a04930dbe5419bfee073f7cade734f572689a3a8"
+repo_huggingface = "Qwen/Qwen3-ASR-1.7B"
+revision_huggingface = "7278e1e70fe206f11671096ffdd38061171dd6e5"
+
+[components."qwen3-asr-0.6b"]
+kind = "asr"
+adapter = "qwen3_asr"
+version = "2026-12-22-m0"
+repo_modelscope = "Qwen/Qwen3-ASR-0.6B"
+revision_modelscope = "4ce9cc728b473a5aedbe7b6e1ea45646316824dc"
+repo_huggingface = "Qwen/Qwen3-ASR-0.6B"
+revision_huggingface = "5eb144179a02acc5e5ba31e748d22b0cf3e303b0"
+
+[components."qwen3-forced-aligner-0.6b"]
+kind = "aligner"
+adapter = "qwen3_forced_aligner"
+version = "2026-12-22-m0"
+repo_modelscope = "Qwen/Qwen3-ForcedAligner-0.6B"
+revision_modelscope = "cf1c50164ea3ac48240d12bef5ead74aee0720cc"
+repo_huggingface = "Qwen/Qwen3-ForcedAligner-0.6B"
+revision_huggingface = "c7cbfc2048c462b0d63a45797104fc9db3ad62b7"
+
+# ---------- 可选模型：下拉菜单中的条目 ----------
+[[models]]
+id = "qwen3-asr-1.7b"
+display_name = "Qwen3-ASR-1.7B"
+components = ["qwen3-asr-1.7b", "qwen3-forced-aligner-0.6b"]
+enabled = true
+recommended = true
+sort_order = 10
+
+[[models]]
+id = "qwen3-asr-0.6b"
+display_name = "Qwen3-ASR-0.6B"
+components = ["qwen3-asr-0.6b", "qwen3-forced-aligner-0.6b"]
+enabled = true
+recommended = false
+sort_order = 20
