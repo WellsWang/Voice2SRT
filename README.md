@@ -2,19 +2,29 @@
 
 本地语音转 SRT 字幕的 Windows 桌面应用（Tkinter UI，本地中文/英文/数字语音识别，未来可扩展在线模型）。
 
-> 当前进度：**M0 已完成（附条件），M1 已完成，M2 已完成，M3 待开始**。应用界面与模型推理流水线尚未实现，见 [开发计划](docs/development-plan.md)。
+> 当前进度：**M0 已完成（附条件），M1 已完成，M2 已完成，M3 已完成，M4 待开始**。当前 Tkinter 界面已支持模型选择/本地标识/确认下载/进度/取消/重试与占位处理任务（不写真实 SRT；真实识别与字幕流水线将在 M4–M7 接入）。见 [开发计划](docs/development-plan.md)。
 
 ## 文档
 
-- [设计文档](docs/design.md)（v0.5）
+- [设计文档](docs/design.md)（v0.6）
 - [模型选择评估](docs/model-selection.md)（v0.4）
-- [开发计划](docs/development-plan.md)（v1.3）
+- [开发计划](docs/development-plan.md)（v1.4）
 - [M0 可行性验证报告](docs/m0-feasibility.md)
 - [M2 实施与验证报告](docs/m2-report.md)
+- [M3 实施与验证报告](docs/m3-report.md)
+
+## 启动应用
+
+```powershell
+.\.venv312\Scripts\python.exe main.py
+```
+
+当前界面可完成：选择音频/输出目录、切换本地/未下载模型（打开下拉自动热重载 `models.toml`）、确认并下载缺失模型（显示进度、可取消/重试）、用占位任务演示处理与取消。真实 SRT 生成尚未接入。
 
 ## 开发环境
 
-- Python **3.12**（独立虚拟环境 `.venv312`，不使用系统 Python 3.14 运行模型依赖）
+- Python **3.12 官方 python.org 版本**（必须自带 Tcl/Tk；uv 独立 CPython 在 Windows 上缺少可用的 Tcl/Tk 脚本库，无法创建 Tk 窗口）
+- 独立虚拟环境 `.venv312`，不使用系统 Python 3.14 运行模型依赖
 - Windows + NVIDIA CUDA 12.8 版 PyTorch 2.9.1（RTX 5060 Laptop 8GB 已实测）
 - 环境创建与锁定依赖见 `scripts/setup_m0_env.ps1`、`scripts/requirements-m0.lock.txt`
 - 测试不依赖 GPU、模型权重或网络：

@@ -26,6 +26,7 @@ from voice2srt.models.catalog_loader import (
 from voice2srt.models.installer import (
     ComponentInstaller,
     InstalledComponent,
+    InstallPlan,
     ModelInstaller,
 )
 from voice2srt.models.manifest import (
@@ -392,6 +393,30 @@ class ModelManager:
         return tuple(missing)
 
     # ------------------------------------------------------------- downloads
+
+    def estimate_download(self, model_id: str) -> InstallPlan:
+        """Return a metadata-only install plan for the missing components.
+
+        This may perform network metadata requests (no file bytes are
+        downloaded) and is intended to be called from a background thread for
+        the download confirmation dialog. Returns an empty ``InstallPlan`` when
+        the model is already local. Raises :class:`ModelDownloadError` when the
+        installer cannot build a plan (e.g. metadata unavailable / not
+        supported by an injected fake).
+        """
+        self._require_model(model_id)
+        missing = self.missing_components(model_id)
+        if not missing:
+            return InstallPlan(())
+        build_plan = getattr(self._installer, "build_plan", None)
+        if not callable(build_plan):
+            raise ModelDownloadError("当前安装器不支持下载计划预估")
+        try:
+            return build_plan(missing)
+        except ModelDownloadError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - planner failures are shown as "size unknown"
+            raise ModelDownloadError(f"无法估算下载大小：{exc}") from exc
 
     def download_model(
         self,

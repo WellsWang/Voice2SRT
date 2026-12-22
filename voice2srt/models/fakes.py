@@ -27,10 +27,13 @@ from voice2srt.core.models import (
 )
 from voice2srt.models.installer import (
     STAGING_DIRNAME,
+    ComponentDownloadPlan,
+    InstallPlan,
     InstallResult,
     InstalledComponent,
 )
 from voice2srt.models.manifest import CompleteManifest, ManifestFile
+from voice2srt.models.sources import RemoteFile
 
 # ---------------------------------------------------------------------------
 # Fake inference adapters
@@ -102,8 +105,40 @@ class FakeInstaller:
     fail_components: set[str] = field(default_factory=set)
     create_files: bool = True
     emit_progress: bool = True
+    plan_error: str | None = None
     calls: list[tuple[ComponentSpec, ...]] = field(default_factory=list)
     events: list[DownloadProgressEvent] = field(default_factory=list)
+
+    def build_plan(self, components: Sequence[ComponentSpec]) -> InstallPlan:
+        """Metadata-only fake plan: each component is 100 fake bytes."""
+        if self.plan_error:
+            raise ModelDownloadError(self.plan_error)
+        plans: list[ComponentDownloadPlan] = []
+        for component in components:
+            if component.modelscope is not None:
+                source, repo, revision = (
+                    "modelscope",
+                    component.modelscope.repo,
+                    component.modelscope.revision,
+                )
+            elif component.huggingface is not None:
+                source, repo, revision = (
+                    "huggingface",
+                    component.huggingface.repo,
+                    component.huggingface.revision,
+                )
+            else:
+                source, repo, revision = "fake", f"fake/{component.id}", component.version
+            plans.append(
+                ComponentDownloadPlan(
+                    component=component,
+                    source=source,
+                    repo=repo,
+                    revision=revision,
+                    files=(RemoteFile("weights.bin", 100, "0" * 64),),
+                )
+            )
+        return InstallPlan(tuple(plans))
 
     def install(
         self,
@@ -134,11 +169,6 @@ class FakeInstaller:
                 for step in (0, 50, 100):
                     if cancel_event is not None and cancel_event.is_set():
                         raise DownloadCancelled("已取消模型下载（fake）")
-                    if (
-                        (component.id in self.fail_components or "*" in self.fail_components)
-                        and step == 50
-                    ):
-                        raise ModelDownloadError(f"模拟下载失败：{component.id}")
                     if self.emit_progress and progress_callback is not None:
                         event = DownloadProgressEvent(
                             component_id=component.id,
@@ -153,6 +183,12 @@ class FakeInstaller:
                         )
                         self.events.append(event)
                         progress_callback(event)
+                    if (
+                        (component.id in self.fail_components or "*" in self.fail_components)
+                        and step == 50
+                    ):
+                        # Simulated failure after some bytes were reported (so error UI can show progress).
+                        raise ModelDownloadError(f"模拟下载失败：{component.id}")
                 if cancel_event is not None and cancel_event.is_set():
                     raise DownloadCancelled("已取消模型下载（fake）")
 
