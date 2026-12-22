@@ -18,7 +18,7 @@ import logging
 import threading
 import time
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -51,6 +51,11 @@ from voice2srt.subtitle.pauses import (
 from voice2srt.subtitle.segmenter import SegmentationResult, segment_cues
 from voice2srt.subtitle.srt import SrtCue, SrtWriter, samples_to_ms
 from voice2srt.tempfiles import workspace
+from voice2srt.text.normalize import (
+    normalize_transcript_text,
+    prepare_alignment_text,
+    remap_alignment_span,
+)
 from voice2srt.text.punctuation import rebuild_punctuation
 from voice2srt.text.tokens import scan_text
 from voice2srt.workers.contracts import (
@@ -461,6 +466,16 @@ class TranscriptionPipeline:
             for chunk in chunks:
                 if chunk.index not in asr_by_index:
                     raise ModelInferenceError(f"识别阶段结果缺少分块 {chunk.index}")
+            # Normalize transcript text before alignment so units/character
+            # offsets refer to the same cleaned text that layout will render.
+            normalized_asr: dict[int, Any] = {}
+            for chunk in chunks:
+                asr_chunk = asr_by_index[chunk.index]
+                normalized_text = normalize_transcript_text(asr_chunk.text)
+                if normalized_text != asr_chunk.text:
+                    asr_chunk = replace(asr_chunk, text=normalized_text)
+                normalized_asr[chunk.index] = asr_chunk
+            asr_by_index = normalized_asr
             if not any(has_alignable_text(asr_by_index[chunk.index].text) for chunk in chunks):
                 raise NoSpeechError("未检测到可识别的语音内容，未生成字幕文件")
 
@@ -469,15 +484,23 @@ class TranscriptionPipeline:
                 "align",
                 f"正在强制对齐字幕时间轴（{len(chunks)} 块）…",
             )
+            # Align a copy with protective spaces around punctuation next to
+            # ASCII letters so Latin words are not merged across punctuation,
+            # then remap unit character offsets back to the canonical text.
+            align_text_by_index: dict[int, str] = {}
+            align_map_by_index: dict[int, tuple[int | None, ...]] = {}
             align_inputs: list[AlignChunkInput] = []
             for chunk in chunks:
                 asr_chunk = asr_by_index[chunk.index]
+                align_text, align_map = prepare_alignment_text(asr_chunk.text)
+                align_text_by_index[chunk.index] = align_text
+                align_map_by_index[chunk.index] = align_map
                 align_inputs.append(
                     AlignChunkInput(
                         index=chunk.index,
                         start_sample=chunk.start_sample,
                         end_sample=chunk.end_sample,
-                        text=asr_chunk.text,
+                        text=align_text,
                         language=asr_chunk.language,
                         vad_segments=_local_vad_segments(chunk, vad_result),
                     )
@@ -516,10 +539,30 @@ class TranscriptionPipeline:
             _emit_log(emit, f"对齐完成：{len(chunks)} 个分块")
             _check_cancel(cancel_event)
 
-            align_by_index = {chunk.index: chunk for chunk in align_output.chunks}
+            raw_align_by_index = {chunk.index: chunk for chunk in align_output.chunks}
             for chunk in chunks:
-                if chunk.index not in align_by_index:
+                if chunk.index not in raw_align_by_index:
                     raise ModelInferenceError(f"对齐阶段结果缺少分块 {chunk.index}")
+            align_by_index: dict[int, Any] = {}
+            for chunk in chunks:
+                align_chunk = raw_align_by_index[chunk.index]
+                source_map = align_map_by_index[chunk.index]
+                mapped_units: list[AlignedUnit] = []
+                for unit in align_chunk.units:
+                    remapped = remap_alignment_span(
+                        source_map, unit.char_start, unit.char_end
+                    )
+                    if remapped is None:
+                        raise AlignmentError(
+                            f"分块 {chunk.index} 对齐单元映射到规范化文本后区间为空："
+                            f"[{unit.char_start}, {unit.char_end})"
+                        )
+                    mapped_units.append(
+                        replace(unit, char_start=remapped[0], char_end=remapped[1])
+                    )
+                align_by_index[chunk.index] = replace(
+                    align_chunk, units=tuple(mapped_units)
+                )
             global_text, global_units = _merge_chunks_to_transcript(
                 chunks, align_by_index, asr_by_index
             )

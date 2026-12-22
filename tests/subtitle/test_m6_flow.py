@@ -61,16 +61,17 @@ def test_full_m6_flow_sentence_clause_none_and_toggle():
         PauseCategory.NONE,
     )
     assert transcript.text == "今天，我们去公园。你呢？"
-    assert [span.text for span in keep_result.spans] == ["今天，我们去公园。", "你呢？"]
+    assert [span.text for span in keep_result.spans] == ["今天，", "我们去公园。", "你呢？"]
     assert units[-1].end_sample == 31400
     validate_cues(keep_result.cues, samples_to_ms(31400))
 
     _u2, _p2, hidden_transcript, hidden = run_flow(text, gaps=gaps, keep=False, vad=vad, layout=layout)
     assert hidden_transcript.text == "今天我们去公园你呢？"
+    assert [span.text for span in hidden.spans] == ["今天", "我们去公园", "你呢？"]
     assert [(c.start_ms, c.end_ms) for c in hidden.cues] == [
         (c.start_ms, c.end_ms) for c in keep_result.cues
     ]
-    assert len(hidden.cues) == 2
+    assert len(hidden.cues) == 3
 
 
 def test_full_m6_flow_vad_unavailable_degrades_gap_only(caplog):
@@ -88,7 +89,7 @@ def test_full_m6_flow_vad_unavailable_degrades_gap_only(caplog):
         PauseCategory.NONE,
     )
     assert transcript.text == "甲。乙，丙丁"
-    assert [span.text for span in result.spans] == ["甲。", "乙，丙丁"]
+    assert [span.text for span in result.spans] == ["甲。", "乙，", "丙丁"]
 
 
 def test_full_m6_flow_low_silence_ratio_suppresses_punctuation():

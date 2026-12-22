@@ -107,10 +107,11 @@ def test_basic_chinese_cues_and_punctuation_toggle_invariance():
     assert_valid_result(keep, layout, total)
     assert_valid_result(hidden, layout, total)
 
-    assert [span.text for span in keep.spans] == ["今天，我们去公园。", "你呢？"]
-    assert [span.text for span in hidden.spans] == ["今天我们去公园", "你呢？"]
+    # Every comma/period boundary now ends a cue, even when the old cue would fit.
+    assert [span.text for span in keep.spans] == ["今天，", "我们去公园。", "你呢？"]
+    assert [span.text for span in hidden.spans] == ["今天", "我们去公园", "你呢？"]
     # Toggling never changes cue count or timing.
-    assert len(keep.cues) == len(hidden.cues) == 2
+    assert len(keep.cues) == len(hidden.cues) == 3
     assert [(c.start_ms, c.end_ms) for c in keep.cues] == [
         (c.start_ms, c.end_ms) for c in hidden.cues
     ]
@@ -119,13 +120,17 @@ def test_basic_chinese_cues_and_punctuation_toggle_invariance():
     ]
     # Times equal first/last word unit samples exactly.
     assert keep.spans[0].start_sample == units[0].start_sample
-    assert keep.spans[0].end_sample == units[6].end_sample
-    assert keep.spans[1].start_sample == units[7].start_sample
-    assert keep.spans[1].end_sample == units[8].end_sample
+    assert keep.spans[0].end_sample == units[1].end_sample
+    assert keep.spans[1].start_sample == units[2].start_sample
+    assert keep.spans[1].end_sample == units[6].end_sample
+    assert keep.spans[2].start_sample == units[7].start_sample
+    assert keep.spans[2].end_sample == units[8].end_sample
     assert keep.spans[0].start_word_index == 0
-    assert keep.spans[0].end_word_index == 6
-    assert keep.spans[1].start_word_index == 7
-    assert keep.spans[1].end_word_index == 8
+    assert keep.spans[0].end_word_index == 1
+    assert keep.spans[1].start_word_index == 2
+    assert keep.spans[1].end_word_index == 6
+    assert keep.spans[2].start_word_index == 7
+    assert keep.spans[2].end_word_index == 8
     # Canonical punctuation is identical; only filtering differs.
     assert transcript.canonical_text == "今天，我们去公园。你呢？"
     # Cue ms are integer sample conversions (no drift).
@@ -146,8 +151,8 @@ def test_pause_fixture_sentence_clause_none_and_protected_numbers():
     _, _, hidden = build(
         text, categories, keep=False, gaps=gaps, unit_samples=1000, layout=layout
     )
-    assert [span.text for span in keep.spans] == ["甲。", "乙，丙丁"]
-    assert [span.text for span in hidden.spans] == ["甲", "乙丙丁"]
+    assert [span.text for span in keep.spans] == ["甲。", "乙，", "丙丁"]
+    assert [span.text for span in hidden.spans] == ["甲", "乙", "丙丁"]
     assert [(s.start_sample, s.end_sample) for s in keep.spans] == [
         (s.start_sample, s.end_sample) for s in hidden.spans
     ]
@@ -184,11 +189,12 @@ def test_protected_thousands_and_decimal_toggle_timing_identical():
     _, _, hidden = build(
         text, categories, keep=False, gaps=gaps, unit_samples=1000, layout=layout
     )
-    assert [span.text for span in keep.spans] == ["订单1,000件，金额3.14万元。"]
-    assert [span.text for span in hidden.spans] == ["订单1,000件金额3.14万元"]
-    assert len(keep.cues) == len(hidden.cues) == 1
-    assert keep.cues[0].start_ms == hidden.cues[0].start_ms
-    assert keep.cues[0].end_ms == hidden.cues[0].end_ms
+    assert [span.text for span in keep.spans] == ["订单1,000件，", "金额3.14万元。"]
+    assert [span.text for span in hidden.spans] == ["订单1,000件", "金额3.14万元"]
+    assert len(keep.cues) == len(hidden.cues) == 2
+    assert [(c.start_ms, c.end_ms) for c in keep.cues] == [
+        (c.start_ms, c.end_ms) for c in hidden.cues
+    ]
     assert_valid_result(keep, layout, units[-1].end_sample)
 
 
@@ -235,8 +241,8 @@ def test_quotes_and_opening_quote_attached_to_correct_cue():
     _, _, hidden = build(
         text, categories, keep=False, gaps=gaps, unit_samples=1000, layout=layout
     )
-    assert [span.text for span in keep.spans] == ["他说：“今天下雨。”", "然后走了。"]
-    assert [span.text for span in hidden.spans] == ["他说：“今天下雨”", "然后走了"]
+    assert [span.text for span in keep.spans] == ["他说：", "“今天下雨。”", "然后走了。"]
+    assert [span.text for span in hidden.spans] == ["他说：", "“今天下雨”", "然后走了"]
     assert [(s.start_sample, s.end_sample) for s in keep.spans] == [
         (s.start_sample, s.end_sample) for s in hidden.spans
     ]
@@ -260,8 +266,8 @@ def test_english_sentence_wrapping_and_toggle():
     layout = LayoutConfig()
     units, _, keep = build(text, categories, keep=True, unit_samples=1000, layout=layout)
     _, _, hidden = build(text, categories, keep=False, unit_samples=1000, layout=layout)
-    assert [span.text for span in keep.spans] == ["Hello, world.", "This is fine!"]
-    assert [span.text for span in hidden.spans] == ["Hello world", "This is fine!"]
+    assert [span.text for span in keep.spans] == ["Hello,", "world.", "This is fine!"]
+    assert [span.text for span in hidden.spans] == ["Hello", "world", "This is fine!"]
     assert [(c.start_ms, c.end_ms) for c in keep.cues] == [
         (c.start_ms, c.end_ms) for c in hidden.cues
     ]
@@ -461,6 +467,69 @@ def test_aligned_unit_spanning_internal_comma_is_filtered_and_wrapped_without_du
             assert display_width(line) <= 16
             assert line[0] not in LINE_START_FORBIDDEN
             assert line[-1] not in LINE_END_FORBIDDEN
+
+
+@pytest.mark.parametrize(
+    ("text", "categories", "expected_keep", "expected_hidden"),
+    [
+        ("甲乙丙", ["clause", "none"], ["甲，", "乙丙"], ["甲", "乙丙"]),
+        ("甲乙丙", ["sentence", "none"], ["甲。", "乙丙"], ["甲", "乙丙"]),
+        ("甲？乙", ["none"], ["甲？", "乙"], ["甲？", "乙"]),
+        ("甲！乙", ["none"], ["甲！", "乙"], ["甲！", "乙"]),
+        ("甲、乙", ["none"], ["甲、", "乙"], ["甲、", "乙"]),
+        ("甲；乙", ["none"], ["甲；", "乙"], ["甲；", "乙"]),
+        ("甲：乙", ["none"], ["甲：", "乙"], ["甲：", "乙"]),
+        ("甲……乙", ["none"], ["甲……", "乙"], ["甲……", "乙"]),
+    ],
+)
+def test_punctuation_strategy_splits_at_every_pause_punctuation(
+    text, categories, expected_keep, expected_hidden
+):
+    layout = LayoutConfig()
+    units, _, keep = build(text, categories, keep=True, unit_samples=1000, layout=layout)
+    _, _, hidden = build(text, categories, keep=False, unit_samples=1000, layout=layout)
+    assert [span.text for span in keep.spans] == expected_keep
+    assert [span.text for span in hidden.spans] == expected_hidden
+    assert len(keep.cues) == len(hidden.cues) == len(expected_keep)
+    assert [(c.start_ms, c.end_ms) for c in keep.cues] == [
+        (c.start_ms, c.end_ms) for c in hidden.cues
+    ]
+    assert "".join(span.text for span in keep.spans).replace("，", "").replace("。", "") == (
+        "".join(span.text for span in hidden.spans)
+    )
+    assert_valid_result(keep, layout, units[-1].end_sample)
+    assert_valid_result(hidden, layout, units[-1].end_sample)
+
+
+def test_split_on_punctuation_can_be_disabled_in_layout_config():
+    text = "今天，我们去公园。"
+    categories = ["none", "clause", "none", "none", "none", "none"]
+    layout = LayoutConfig(split_on_punctuation=False)
+    units, _, result = build(text, categories, keep=True, unit_samples=1000, layout=layout)
+    assert [span.text for span in result.spans] == ["今天，我们去公园。"]
+    assert_valid_result(result, layout, units[-1].end_sample)
+
+
+def test_protected_number_punctuation_is_not_a_split_boundary():
+    text = "时间12:30开始"
+    units, _, result = build(text, ["none"] * 4, keep=True)
+    # "12:30" is one protected token; no cue split inside it.
+    assert "12:30" in result.spans[0].text
+    assert len(result.spans) == 1
+    assert result.spans[0].text == "时间12:30开始"
+
+
+def test_native_comma_between_latin_words_at_none_pause_is_kept_and_splits_cue():
+    text = "还有DEV TTY，SSH去会话"
+    # units: 还 有 DEV TTY SSH 去 会 话 (8 units, all pause categories NONE)
+    units, _, keep = build(text, ["none"] * 7, keep=True, layout=LayoutConfig())
+    _, _, hidden = build(text, ["none"] * 7, keep=False, layout=LayoutConfig())
+    assert [span.text for span in keep.spans] == ["还有DEV TTY，", "SSH去会话"]
+    assert [span.text for span in hidden.spans] == ["还有DEV TTY", "SSH去会话"]
+    assert "TTYSSH" not in keep.spans[0].text
+    assert [(s.start_sample, s.end_sample) for s in keep.spans] == [
+        (s.start_sample, s.end_sample) for s in hidden.spans
+    ]
 
 
 def test_empty_transcript_returns_empty_result():

@@ -442,12 +442,11 @@ def _process_cluster(
     trailing_open_quotes: list[RenderedToken] = []
     if not is_final:
         tokens, trailing_open_quotes = _split_trailing_open_quotes(tokens)
-    removed_any_clause = False
+    native_clause = [token for token in tokens if token.is_clause_punct]
+    removed_any_clause = bool(native_clause)
     preserved: list[RenderedToken] = []
     for token in tokens:
-        if token.is_clause_punct:
-            removed_any_clause = True
-        else:
+        if not token.is_clause_punct:
             preserved.append(token)
     preserved = _collapse_spaces(preserved)
 
@@ -472,6 +471,23 @@ def _process_cluster(
         return preserved, True, False
 
     assert category is not None
+
+    # When the model already emitted a clause comma/period at a no-pause
+    # boundary, preserve it instead of deleting it: UAT punctuation-driven cue
+    # splitting relies on text punctuation, and deleting it after alignment
+    # spacing can concatenate adjacent English words ("TTY,SSH" -> "TTYSSH").
+    if category is PauseCategory.NONE and removed_any_clause:
+        preserved = _collapse_spaces(tokens)
+        sentence_break = any(
+            token.punct_kind is PunctuationKind.PERIOD for token in native_clause
+        ) or _contains_terminal(preserved)
+        clause_break = any(
+            token.punct_kind is PunctuationKind.COMMA for token in native_clause
+        ) or _contains_other_clause_marker(preserved)
+        if trailing_open_quotes:
+            preserved = preserved + trailing_open_quotes
+        return preserved, sentence_break, clause_break
+
     terminal_exists = _contains_terminal(preserved)
     sentence_break = category is PauseCategory.SENTENCE or terminal_exists
     clause_break = category is PauseCategory.CLAUSE or _contains_other_clause_marker(preserved)

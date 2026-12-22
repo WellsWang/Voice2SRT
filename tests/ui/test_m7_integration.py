@@ -92,13 +92,14 @@ def test_controller_default_pipeline_writes_srt_sets_output_ready_and_keeps_old_
     assert view.state is UiState.IDLE
     assert controller.current_job is None
     assert target.is_file()
-    assert "你好，世界！" in target.read_text(encoding="utf-8-sig")
+    srt_text = target.read_text(encoding="utf-8-sig")
+    assert "你好，" in srt_text and "世界！" in srt_text
     assert controller.last_output_path == target
     assert view.output_ready == [None, target]
-    assert view.statuses[-1] == "生成完成：audio.srt（1 条字幕）"
-    assert any("生成完成：audio.srt（1 条字幕）" in text for text in view.log_texts())
+    assert view.statuses[-1] == "生成完成：audio.srt（2 条字幕）"
+    assert any("生成完成：audio.srt（2 条字幕）" in text for text in view.log_texts())
     assert any("已写出字幕" in text for text in view.log_texts())
-    assert view.progress[-1] == ("done", 1, 1, "生成完成：audio.srt（1 条字幕）")
+    assert view.progress[-1] == ("done", 1, 1, "生成完成：audio.srt（2 条字幕）")
     assert any(stage == "asr" and total == 100 for stage, _cur, total, _msg in view.progress)
     assert view.errors == []
     assert list(paths.temp_dir.glob("voice2srt-*")) == []
@@ -176,7 +177,8 @@ def test_flow_b_download_then_auto_continues_into_real_pipeline(tmp_path):
     pump_events(controller)
     assert controller.state is UiState.IDLE
     assert target.is_file()
-    assert "你好，世界！" in target.read_text(encoding="utf-8-sig")
+    srt_text = target.read_text(encoding="utf-8-sig")
+    assert "你好，" in srt_text and "世界！" in srt_text
     assert controller.last_output_path == target
     assert view.output_ready[-1] == target
     assert stage_runner.asr_calls == 1 and stage_runner.align_calls == 1

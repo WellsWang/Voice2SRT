@@ -39,6 +39,11 @@ from voice2srt.paths import resolve_output_path
 from voice2srt.pipeline import TranscriptionPipeline
 from voice2srt.subtitle.pauses import classify_pauses
 from voice2srt.subtitle.segmenter import segment_cues
+from voice2srt.text.normalize import (
+    normalize_transcript_text,
+    prepare_alignment_text,
+    remap_alignment_span,
+)
 from voice2srt.text.punctuation import rebuild_punctuation
 from voice2srt.text.tokens import scan_text
 from voice2srt.workers.contracts import (
@@ -394,18 +399,24 @@ def run_fixtures(model_key: str, fixtures_dir: Path, out_dir: Path, limit: int |
         )
         asr_elapsed = time.perf_counter() - t0
         print(f"[fixtures:{model_key}] ASR done in {asr_elapsed:.2f}s")
-        asr_by_index = {chunk.index: chunk for chunk in asr_output.chunks}
+        asr_by_index = {
+            chunk.index: replace(chunk, text=normalize_transcript_text(chunk.text))
+            for chunk in asr_output.chunks
+        }
 
         align_chunks = []
+        align_maps: dict[int, tuple[int | None, ...]] = {}
         for i, (start, end) in enumerate(chunks):
             asr_chunk = asr_by_index[i]
             clip_vad = clip_vads[i]
+            align_text, align_map = prepare_alignment_text(asr_chunk.text)
+            align_maps[i] = align_map
             align_chunks.append(
                 AlignChunkInput(
                     index=i,
                     start_sample=start,
                     end_sample=end,
-                    text=asr_chunk.text,
+                    text=align_text,
                     language=asr_chunk.language,
                     vad_segments=_local_segments(clip_vad, end - start),
                 )
@@ -435,17 +446,24 @@ def run_fixtures(model_key: str, fixtures_dir: Path, out_dir: Path, limit: int |
             start, end = chunks[i]
             asr_chunk = asr_by_index[i]
             align_chunk = align_by_index[i]
-            local_units = [
-                AlignedUnit(
-                    text=unit.text,
-                    char_start=unit.char_start,
-                    char_end=unit.char_end,
-                    start_sample=unit.start_sample - start,
-                    end_sample=unit.end_sample - start,
-                    confidence=unit.confidence,
+            source_map = align_maps[i]
+            local_units = []
+            for unit in align_chunk.units:
+                remapped = remap_alignment_span(
+                    source_map, unit.char_start, unit.char_end
                 )
-                for unit in align_chunk.units
-            ]
+                if remapped is None:
+                    continue
+                local_units.append(
+                    AlignedUnit(
+                        text=unit.text,
+                        char_start=remapped[0],
+                        char_end=remapped[1],
+                        start_sample=unit.start_sample - start,
+                        end_sample=unit.end_sample - start,
+                        confidence=unit.confidence,
+                    )
+                )
             record = _evaluate_clip(
                 clip,
                 asr_chunk.text,

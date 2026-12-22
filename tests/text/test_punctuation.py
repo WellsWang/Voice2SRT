@@ -92,14 +92,18 @@ def test_rebuild_replaces_native_comma_at_sentence_pause_and_inserts_for_empty_c
     assert build(text2, categories2, keep=False).text == "他说今天明天会下雨"
 
 
-def test_native_clause_comma_period_removed_at_none_boundary():
+def test_native_clause_comma_period_preserved_at_none_boundary_and_toggle_hides():
     text = "今天，我们去公园。你呢？"
     categories = ["none"] * 8
     result_keep = build(text, categories, keep=True)
     result_hidden = build(text, categories, keep=False)
-    assert result_keep.text == "今天我们去公园你呢？"
+    # Model punctuation is kept when no pause contradicts it (UAT punctuation
+    # cue splitting); the comma/period toggle still hides only clause marks.
+    assert result_keep.text == "今天，我们去公园。你呢？"
     assert result_hidden.text == "今天我们去公园你呢？"
-    assert result_keep.canonical_text == "今天我们去公园你呢？"
+    assert result_keep.canonical_text == "今天，我们去公园。你呢？"
+    assert result_keep.boundaries[1].clause_break is True
+    assert result_keep.boundaries[6].sentence_break is True
 
 
 def test_protected_decimal_thousands_and_version_never_removed():

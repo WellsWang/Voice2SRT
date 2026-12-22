@@ -35,6 +35,28 @@ from voice2srt.text.wrapper import WrapResult, display_width, wrap_text
 
 logger = logging.getLogger(__name__)
 
+_PAUSE_PUNCT_KINDS = frozenset(
+    {
+        PunctuationKind.COMMA,
+        PunctuationKind.PERIOD,
+        PunctuationKind.TERMINAL,
+        PunctuationKind.ELLIPSIS,
+    }
+)
+_PAUSE_OTHER_CHARS = frozenset("、；;：:")
+
+
+def _has_pause_punctuation(tokens: tuple[RenderedToken, ...]) -> bool:
+    """True when tokens contain punctuation that marks a spoken pause."""
+    for token in tokens:
+        if token.kind is not TokenKind.PUNCT:
+            continue
+        if token.punct_kind in _PAUSE_PUNCT_KINDS:
+            return True
+        if token.punct_kind is PunctuationKind.OTHER and token.text in _PAUSE_OTHER_CHARS:
+            return True
+    return False
+
 
 @dataclass(frozen=True)
 class CueSpan:
@@ -213,14 +235,21 @@ def segment_cues(
             k,
         )
 
-    # Split into sentences first; never merge across sentence boundaries.
-    sentences: list[tuple[int, int]] = []
-    sentence_start = 0
+    # Split into base segments first. With the punctuation strategy enabled,
+    # every pause-marking punctuation token (comma, dunhao, period, question/
+    # exclamation, semicolon, colon, ellipsis) ends a base cue so each clause
+    # becomes its own subtitle. Otherwise only sentence boundaries split.
+    base_segments: list[tuple[int, int]] = []
+    segment_start = 0
     for index in range(count - 1):
-        if boundaries[index].sentence_break:
-            sentences.append((sentence_start, index))
-            sentence_start = index + 1
-    sentences.append((sentence_start, count - 1))
+        if cfg.split_on_punctuation:
+            boundary_breaks = _has_pause_punctuation(split_tokens[index][0])
+        else:
+            boundary_breaks = False
+        if boundary_breaks or boundaries[index].sentence_break:
+            base_segments.append((segment_start, index))
+            segment_start = index + 1
+    base_segments.append((segment_start, count - 1))
 
     def split_sentence(a: int, b: int) -> list[tuple[int, int]]:
         if cue_fits(a, b):
@@ -256,7 +285,7 @@ def segment_cues(
         return split_sentence(a, split_at) + split_sentence(split_at + 1, b)
 
     cue_ranges: list[tuple[int, int]] = []
-    for sentence_start, sentence_end in sentences:
+    for sentence_start, sentence_end in base_segments:
         cue_ranges.extend(split_sentence(sentence_start, sentence_end))
 
     spans: list[CueSpan] = []

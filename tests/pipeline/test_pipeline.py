@@ -113,7 +113,7 @@ def test_full_pipeline_writes_srt_progress_events_and_cleans_workspace(tmp_path)
 
     assert isinstance(result, PipelineResult)
     assert result.output_path == tmp_path / "audio.srt"
-    assert result.cue_count == 1
+    assert result.cue_count == 2
     assert result.total_samples == 8000
     assert result.total_ms == 500
     assert result.chunk_count == 1
@@ -127,15 +127,16 @@ def test_full_pipeline_writes_srt_progress_events_and_cleans_workspace(tmp_path)
     assert result.language == "Chinese"
     assert result.asr_metrics["process"]["pid"] == 1001
     assert result.align_metrics["process"]["pid"] == 1002
-    assert result.warnings == ()
+    assert all("阅读速度" in warning for warning in result.warnings)
 
     # SRT format: UTF-8 BOM, CRLF, exact cue text and sample-based timing.
     payload = result.output_path.read_bytes()
     assert payload.startswith(b"\xef\xbb\xbf")
     assert payload.decode("utf-8-sig") == (
-        "1\r\n00:00:00,000 --> 00:00:00,500\r\n你好，世界！\r\n\r\n"
+        "1\r\n00:00:00,000 --> 00:00:00,125\r\n你好，\r\n\r\n"
+        "2\r\n00:00:00,375 --> 00:00:00,500\r\n世界！\r\n\r\n"
     )
-    assert payload.count(b"\r\n") == 4
+    assert payload.count(b"\r\n") == 8
 
     # Fake stage requests reflect decoded PCM, chunk ranges and local VAD segments.
     assert runner.asr_calls == 1 and runner.align_calls == 1
@@ -182,7 +183,7 @@ def test_full_pipeline_writes_srt_progress_events_and_cleans_workspace(tmp_path)
     done = events[-1]
     assert isinstance(done, DoneEvent)
     assert done.result is result
-    assert done.message == "生成完成：audio.srt（1 条字幕）"
+    assert done.message == "生成完成：audio.srt（2 条字幕）"
 
     logs = [event for event in events if isinstance(event, LogEvent)]
     log_texts = [event.message for event in logs]
@@ -206,14 +207,35 @@ def test_pipeline_keep_punctuation_false_keeps_timing_and_removes_comma(tmp_path
     result_f, events_f, _, _, _, _ = _run(tmp_path / "drop", keep=False)
     text_t = result_t.output_path.read_text(encoding="utf-8-sig")
     text_f = result_f.output_path.read_text(encoding="utf-8-sig")
-    assert "你好，世界！" in text_t
-    assert "你好世界！" in text_f
-    assert "你好，世界！" not in text_f
-    assert result_t.cue_count == result_f.cue_count == 1
+    assert "你好，" in text_t and "世界！" in text_t
+    assert "你好，" not in text_f and "你好" in text_f and "世界！" in text_f
+    assert result_t.cue_count == result_f.cue_count == 2
     assert result_t.total_samples == result_f.total_samples == 8000
-    assert "00:00:00,000 --> 00:00:00,500" in text_t
-    assert "00:00:00,000 --> 00:00:00,500" in text_f
+    assert "00:00:00,000 --> 00:00:00,125" in text_t
+    assert "00:00:00,375 --> 00:00:00,500" in text_t
+    assert "00:00:00,000 --> 00:00:00,125" in text_f
+    assert "00:00:00,375 --> 00:00:00,500" in text_f
     assert result_t.keep_comma_period is True and result_f.keep_comma_period is False
+
+
+def test_pipeline_normalizes_cjk_spaces_and_attached_chinese_numerals_before_align(tmp_path):
+    raw_text = "你 好，这台 Freedom一百 终端 ADM三A。"
+    result, _events, runner, _analyzer, _paths, _wav = _run(
+        tmp_path,
+        asr_texts=raw_text,
+        unit_builder=default_char_units,
+    )
+    # Alignment text protects Latin words around punctuation with spaces;
+    # final cues use the canonical normalized text without those spaces.
+    expected_aligned = "你好，这台 Freedom 100 终端 ADM3A 。"
+    assert runner.align_requests[0]["chunks"][0]["text"] == expected_aligned
+    srt_text = result.output_path.read_text(encoding="utf-8-sig")
+    flat_text = srt_text.replace("\r\n", " ").replace("\n", " ")
+    assert "你 好" not in srt_text
+    assert "Freedom 100" in flat_text
+    assert "ADM3A" in flat_text
+    assert "Freedom一百" not in srt_text
+    assert "ADM三A" not in srt_text
 
 
 def test_pipeline_custom_output_directory(tmp_path):
@@ -228,8 +250,9 @@ def test_pipeline_overwrites_existing_target_only_on_success(tmp_path):
     target.write_text("old subtitle", encoding="utf-8")
     result, _, _, _, _, _ = _run(tmp_path)
     assert result.output_path == target
-    assert "你好，世界！" in target.read_text(encoding="utf-8-sig")
-    assert "old subtitle" not in target.read_text(encoding="utf-8-sig")
+    replaced = target.read_text(encoding="utf-8-sig")
+    assert "你好，" in replaced and "世界！" in replaced
+    assert "old subtitle" not in replaced
 
 
 def test_pipeline_multi_chunk_requests_and_global_timing(tmp_path):

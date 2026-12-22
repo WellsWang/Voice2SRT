@@ -2,14 +2,15 @@
 
 本地语音转 SRT 字幕的 Windows 桌面应用（Tkinter UI，本地中文/英文/数字语音识别，未来可扩展在线模型）。
 
-> 当前进度：**M0 已完成（附条件），M1–M8 已完成，M9 打包交付（P1）未实施**。应用已完成模型选择/本地标识/确认下载与进度、FFmpeg 解码、内置 Silero VAD、分块规划、本地 Qwen3-ASR/Qwen3-ForcedAligner 进程隔离子进程、停顿分类/文本保护/标点重建与开关/字幕条切分/中英文换行，以及 `TranscriptionPipeline` 真实流水线与 SRT 原子写出；“打开输出目录”在写出成功后可用。M8 已完成完整 `samples/sample.mp3` 双模型验收（0.6B 104.07 s/188 条、1.7B 108.19 s/189 条，均无 OOM）、27 条自建夹具测试与停调/版式阈值复核、离线复测及 FR-01–FR-10 验收矩阵回填；数字策略按验收决定接受模型原生形式（中文数字豁免，不启用 T6.7 ITN）；人工听测/人工逐词时间标注/真实鼠标与 Explorer 交互为待人工签字项。见 [开发计划](docs/development-plan.md)、[M8 实施与验证报告](docs/m8-report.md) 与 [验收记录](docs/acceptance.md)。
+> 当前进度：**M0 已完成（附条件），M1–M8 已完成，UAT 反馈 3 项修复已完成，M9 打包交付（P1）未实施**。应用已完成模型选择/本地标识/确认下载与进度、FFmpeg 解码、内置 Silero VAD、分块规划、本地 Qwen3-ASR/Qwen3-ForcedAligner 进程隔离子进程、停顿分类/文本保护/标点重建与开关/按停顿标点逐条断句/中英文换行，以及 `TranscriptionPipeline` 真实流水线与 SRT 原子写出；“打开输出目录”在写出成功后可用。UAT 修复覆盖：中文之间多余空格清理、逗号/顿号/句号/问号等停顿标点逐条成字幕、英文后中文数字转阿拉伯数字（`Freedom一百 → Freedom 100`、`ADM三A → ADM3A`）；复测 `pytest -m "not gpu"` **568 passed**，完整 `sample.mp3` 0.6B 96.90 s/331 条、1.7B 104.25 s/323 条，0 重叠/0 行宽禁则违规/0 条内停顿标点。独立中文数字 ITN 仍按验收豁免；人工听测/人工逐词时间标注/真实鼠标与 Explorer 交互为待人工签字项。见 [开发计划](docs/development-plan.md)、[M8 实施与验证报告](docs/m8-report.md)、[UAT 修复记录](docs/uat-fixes.md) 与 [验收记录](docs/acceptance.md)。
 
 ## 文档
 
-- [设计文档](docs/design.md)（v1.1）
+- [设计文档](docs/design.md)（v1.2）
 - [模型选择评估](docs/model-selection.md)（v0.5）
 - [开发计划](docs/development-plan.md)（v1.9）
-- [验收记录（FR-01–FR-10）](docs/acceptance.md)（v1.0）
+- [验收记录（FR-01–FR-10）](docs/acceptance.md)（v1.1）
+- [UAT 修复记录](docs/uat-fixes.md)（v1.0）
 - [M0 可行性验证报告](docs/m0-feasibility.md)
 - [M2 实施与验证报告](docs/m2-report.md)
 - [M3 实施与验证报告](docs/m3-report.md)

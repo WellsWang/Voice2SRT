@@ -50,7 +50,8 @@ _STATIC_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         "version",
         re.compile(
             _NUMERIC_LOOKBEHIND
-            + r"[vV]?\d+(?:\.\d+){2,}(?:[-+][0-9A-Za-z.-]+)?"
+            + r"(?:[A-Za-z]{1,4}\d+(?:\.\d+){1,}|[vV]?\d+(?:\.\d+){2,})"
+            + r"(?:[-+][0-9A-Za-z.-]+)?"
             + _NUMERIC_LOOKAHEAD
         ),
     ),
