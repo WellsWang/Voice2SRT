@@ -1,9 +1,9 @@
 # Voice2SRT UAT 问题修复与复测记录
 
-- 版本：v1.0
+- 版本：v1.1
 - 日期：2026-12-22
-- 状态：3 项 UAT 反馈已修复并完成真实模型自测
-- 相关文档：[设计文档](design.md)（v1.2）、[验收记录](acceptance.md)（v1.1）、[M8 报告](m8-report.md)
+- 状态：3 项 UAT 反馈 + 单行字幕修复已完成并完成真实模型自测
+- 相关文档：[设计文档](design.md)（v1.3）、[验收记录](acceptance.md)（v1.2）、[M8 报告](m8-report.md)
 
 ---
 
@@ -37,6 +37,12 @@
   - `text/tokens.py` 扩展受保护版本号模式，确保 `X3.64`/`v1.2.3` 等不拆行、不破坏。
 - **验证**：`tests/text/test_normalize.py` 单元矩阵；完整样例两模型出现 `Freedom 100`、`ADM3A`、`ASR33`、`VT50/VT52/VT100`、`RS232`、`ESP32`、`DB0/DB7`、`AL1`、`X3.64`；`latin-chinese-numeral` 仅剩 `去Web coding一个游戏`（“一个”是中文词，不是数字）。仍保留首版对独立中文数字的豁免（如 `一九七三年` 不转换）。
 
+### 1.4 字幕条内出现换行（如“技/术”被拆开）
+
+- **原因**：旧排版把每条字幕按 16 汉字宽自动折成最多 2 行；中文没有词间空格，换行算法可在任意两个汉字间折行，因此出现 `设备小型化一直是技\n术演进的核心方向，`，把“技术”拆开。
+- **修复**：`LayoutConfig.single_line`（默认 `true`）改为每条字幕文本只输出一行，不再自动插入换行；行宽约束不再强制折行或额外拆条，超过 6 秒的条目仍按原有分句/停顿/均衡规则拆分。旧的 2 行自动换行可通过 `%APPDATA%\Voice2SRT\settings.toml` 的 `[layout] single_line = false` 恢复（legacy 测试仍覆盖）。
+- **验证**：`tests/subtitle/test_segmenter.py::test_default_single_line_cue_has_no_newline_and_keeps_word_whole` 及 legacy 换行/禁则测试；完整样例两模型所有条目均单行（`multiline_blocks = 0`），原示例第 16 条输出为单行 `设备小型化一直是技术演进的核心方向，`，整份 SRT 的条目文本内无 `\n`。
+
 ---
 
 ## 2. 自测结果（2026-12-22）
@@ -45,32 +51,32 @@
 
 ```powershell
 .\.venv312\Scripts\python.exe -m pytest -m "not gpu" -q
-# 568 passed, 1 deselected in 16.33s（M8 为 515，UAT 修复新增/更新覆盖）
+# 569 passed, 1 deselected（M8 为 515，UAT 修复新增/更新覆盖）
 .\.venv312\Scripts\python.exe -m compileall -q voice2srt tests scripts main.py
 # 通过
 ```
 
-覆盖：规范化矩阵（空格/数字/对齐空格与映射回映）、标点断句 8 种标点、受保护区间、停顿类别重建、标点开关不变性、流水线规范化与对齐请求、UI 集成与真实 Tk 测试。
+覆盖：规范化矩阵（空格/数字/对齐空格与映射回映）、标点断句 8 种标点、受保护区间、停顿类别重建、标点开关不变性、单行字幕无换行、legacy 多行换行/禁则、流水线规范化与对齐请求、UI 集成与真实 Tk 测试。
 
 ### 2.2 完整 `samples/sample.mp3` 真实流水线复测（当前产物已更新）
 
 | 指标 | Qwen3-ASR-0.6B + Aligner | Qwen3-ASR-1.7B + Aligner |
 |---|---:|---:|
-| 总耗时（含模型加载/解码/VAD/写出） | 96.90 s | 104.25 s |
-| ASR 加载 / 推理 / 峰值显存 | 6.329 / 72.239 s / 1789.2 MB | 8.417 / 78.625 s / 4480.8 MB |
-| 对齐加载 / 推理 / 峰值显存 | 6.484 / 6.377 s / 2014.4 MB | 6.389 / 5.303 s / 2014.4 MB |
-| 分块 / 对齐恢复 | 32 / direct 32 | 32 / direct 32 |
-| 字幕条数 / SRT 字节 | **331** / 23,598 B | **323** / 23,205 B |
-| 时间轴 / 版式 | 0 重叠、最长 5.68 s、最多 2 行、0 行宽/禁则违规 | 同左 |
+| 总耗时（含模型加载/解码/VAD/写出） | 93.33 s | 108.81 s |
+| 字幕条数 / SRT 字节 | **331** / 23,519 B | **323** / 23,126 B |
+| 时间轴 / 版式 | 0 重叠、最长 5.68 s、**全部单行无换行**、0 条内停顿标点 | 同左 |
 | 中文字符间空格 / 标点旁空格 | 0 / 0 | 0 / 0 |
 | 条内停顿标点未拆（mid_pause_punct） | 0 | 0 |
 | 英文后中文数字残留（lexical `一个` 除外） | 0 | 0 |
+| 多行条目数（multiline_blocks） | **0** | **0** |
 | SRT 编码 | UTF-8 BOM + CRLF | UTF-8 BOM + CRLF |
 | 产物 | `artifacts/m8/full_06b/sample.srt`、`full_06b.json` | `artifacts/m8/full_17b/sample.srt`、`full_17b.json` |
 
+> 单行模式下不再按 16 汉字旧行宽切行；最长单条约 63/62 显示单元格（0.6B/1.7B），仍满足 6 秒时长与标点断句规则；`LayoutConfig(single_line=False)` 可恢复旧行宽/两行换行行为。
+
 ### 2.3 27 条短夹具真实复测
 
-- 自动检查通过：0.6B **23/27**、1.7B **24/27**（M8 基线 22/27、24/27；0.6B `mixed_digits` 因数字规范化通过）。
+- 自动检查通过：0.6B **23/27**、1.7B **24/27**（M8 基线 22/27、24/27；0.6B `mixed_digits` 因数字规范化通过（0.6B 均值 CER 0.1564、1.7B 0.0413，中位数均 0））。
 - 停顿 100/400/900 ms 夹具仍正确：`zh_pause_100` 1 条无标点、`zh_pause_400` 2 条（“今天天气不错，”/“我们一起去公园散步”）、`zh_pause_900` 2 条（句号分隔）；标点夹具 `zh_quotes` 拆成 3 条、`zh_dunhao` 拆成 2 条；标点开关前后时间轴仍一致。
 - 失败项仍为已知模型原生限制（省略号未输出、0.6B 合成 TTS 英文电话/术语识别差异、1.7B 英文时间读法），非本次修复回归。
 - 产物：`artifacts/m8/fixtures_06b.json`、`fixtures_17b.json`。
@@ -87,4 +93,4 @@
 .\.venv312\Scripts\python.exe -X utf8 scripts\run_m8_acceptance.py --mode full --model 17b
 ```
 
-> 可通过 `%APPDATA%\Voice2SRT\settings.toml` 的 `[layout] split_on_punctuation = false` 退回旧的“仅超长才按停顿/分句拆分”行为（默认开启标点断句）。
+> 可通过 `%APPDATA%\Voice2SRT\settings.toml` 的 `[layout] split_on_punctuation = false` 退回旧的“仅超长才按停顿/分句拆分”行为（默认开启标点断句）；`[layout] single_line = false` 可恢复旧的两行自动换行（默认单行无换行）。

@@ -54,6 +54,7 @@ _LAYOUT_KEYS = frozenset(
         "cjk_cps_warn",
         "latin_cps_warn",
         "split_on_punctuation",
+        "single_line",
     }
 )
 _DOWNLOAD_KEYS = frozenset({"source_order", "retries_per_source", "reserve_mb"})
@@ -228,6 +229,7 @@ class LayoutConfig:
     cjk_cps_warn: float = 9.0
     latin_cps_warn: float = 17.0
     split_on_punctuation: bool = True
+    single_line: bool = True
 
     def __post_init__(self) -> None:
         _require_number("layout.max_cue_duration_s", self.max_cue_duration_s)
@@ -237,6 +239,7 @@ class LayoutConfig:
         _require_number("layout.cjk_cps_warn", self.cjk_cps_warn)
         _require_number("layout.latin_cps_warn", self.latin_cps_warn)
         _require_bool("layout.split_on_punctuation", self.split_on_punctuation)
+        _require_bool("layout.single_line", self.single_line)
         if self.max_cue_duration_s <= 0:
             raise ValueError("layout.max_cue_duration_s 必须大于 0")
         if self.max_lines < 1:

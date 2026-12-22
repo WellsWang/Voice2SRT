@@ -75,12 +75,19 @@ def assert_valid_result(result, layout, total_samples):
     for span, cue in zip(result.spans, result.cues):
         assert span.start_sample <= span.end_sample
         assert span.end_sample - span.start_sample <= max_cue_samples
-        assert 1 <= len(span.lines) <= layout.max_lines
-        for line in span.lines:
+        if layout.single_line:
+            assert len(span.lines) == 1
+            assert len(cue.lines) == 1
+            assert "\n" not in span.text
+            line = span.lines[0]
             assert line and line.strip() == line
-            assert line[0] not in LINE_START_FORBIDDEN
-            assert line[-1] not in LINE_END_FORBIDDEN
-            assert display_width(line) <= line_width_limit(line, layout)
+        else:
+            assert 1 <= len(span.lines) <= layout.max_lines
+            for line in span.lines:
+                assert line and line.strip() == line
+                assert line[0] not in LINE_START_FORBIDDEN
+                assert line[-1] not in LINE_END_FORBIDDEN
+                assert display_width(line) <= line_width_limit(line, layout)
         assert cue.lines == span.lines
     for previous, current in zip(result.cues, result.cues[1:]):
         assert current.start_ms >= previous.end_ms
@@ -350,11 +357,25 @@ def test_long_sentence_balances_word_boundaries_and_never_loses_text():
     assert_valid_result(result2, layout, units2[-1].end_sample)
 
 
+def test_default_single_line_cue_has_no_newline_and_keeps_word_whole():
+    text = "设备小型化一直是技术演进的核心方向"
+    # 17 chars: old wrapper split between 技/术 at 16 cells.
+    categories = ["none"] * 16
+    layout = LayoutConfig()
+    units, _, result = build(text, categories, keep=True, unit_samples=1000, layout=layout)
+    assert len(result.spans) == 1
+    assert result.spans[0].lines == (text,)
+    assert "\n" not in result.spans[0].text
+    assert "技术" in result.spans[0].text
+    assert_valid_result(result, layout, units[-1].end_sample)
+
+
 def test_line_wrap_limit_forces_extra_cue_split_instead_of_narrowing():
-    # 40 CJK chars: width 80 cells, two lines hold at most 64 cells -> must split.
+    # Legacy multi-line wrapping (single_line=False): 40 CJK chars: width 80
+    # cells, two lines hold at most 64 cells -> must split.
     text = "天" * 40
     categories = ["none"] * 39
-    layout = LayoutConfig()
+    layout = LayoutConfig(single_line=False)
     units, _, result = build(
         text, categories, keep=True, unit_samples=1000, layout=layout
     )
@@ -439,7 +460,7 @@ def test_aligned_unit_spanning_internal_comma_is_filtered_and_wrapped_without_du
     categories = ["none"] * 4
     transcript_t = rebuild_punctuation(scanned, pauses_for(categories), keep_comma_period=True)
     transcript_f = rebuild_punctuation(scanned, pauses_for(categories), keep_comma_period=False)
-    layout = LayoutConfig(cjk_line_width=8, latin_line_width=16)
+    layout = LayoutConfig(cjk_line_width=8, latin_line_width=16, single_line=False)
     result_t = segment_cues(transcript_t, layout, total_samples=6000)
     result_f = segment_cues(transcript_f, layout, total_samples=6000)
 

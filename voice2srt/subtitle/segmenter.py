@@ -222,7 +222,14 @@ def segment_cues(
         return words[b].end_sample - words[a].start_sample
 
     def cue_fits(a: int, b: int) -> bool:
-        return duration_samples(a, b) <= max_cue_samples and cue_wrap(a, b).fits
+        if duration_samples(a, b) > max_cue_samples:
+            return False
+        # Single-line mode (default): each SRT cue is one line; line width does
+        # not force wrapping or extra cue splits. Legacy multi-line wrapping is
+        # still available with layout.single_line = false.
+        if cfg.single_line:
+            return True
+        return cue_wrap(a, b).fits
 
     def balance_key(a: int, b: int, k: int) -> tuple[int, int, int]:
         left_width = display_width(cue_canonical_text(a, k).strip())
@@ -293,27 +300,33 @@ def segment_cues(
     for cue_index, (a, b) in enumerate(cue_ranges, start=1):
         tokens = cue_tokens(a, b)
         canonical_text = cue_canonical_text(a, b)
-        wrap = cue_wrap(a, b)
-        if wrap.fits:
-            line_spans = wrap.line_spans
-        else:
-            start = 0
-            end = len(canonical_text)
-            while start < end and canonical_text[start].isspace():
-                start += 1
-            while end > start and canonical_text[end - 1].isspace():
-                end -= 1
-            line_spans = ((start, end),)
-        visible_lines = [
-            line
-            for line in (
-                _visible_line_from_tokens(
-                    tokens, span, transcript.keep_comma_period
-                )
-                for span in line_spans
+        if cfg.single_line:
+            visible_text = _visible_line_from_tokens(
+                tokens, (0, len(canonical_text)), transcript.keep_comma_period
             )
-            if line
-        ]
+            visible_lines = [visible_text] if visible_text else []
+        else:
+            wrap = cue_wrap(a, b)
+            if wrap.fits:
+                line_spans = wrap.line_spans
+            else:
+                start = 0
+                end = len(canonical_text)
+                while start < end and canonical_text[start].isspace():
+                    start += 1
+                while end > start and canonical_text[end - 1].isspace():
+                    end -= 1
+                line_spans = ((start, end),)
+            visible_lines = [
+                line
+                for line in (
+                    _visible_line_from_tokens(
+                        tokens, span, transcript.keep_comma_period
+                    )
+                    for span in line_spans
+                )
+                if line
+            ]
         if not visible_lines:
             visible_text = "".join(
                 token.text

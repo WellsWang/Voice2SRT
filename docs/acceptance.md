@@ -1,14 +1,14 @@
 # Voice2SRT 验收记录（M8 / UAT）
 
-- 版本：v1.1
+- 版本：v1.2
 - 日期：2026-12-22
 - 对应计划：[开发计划](development-plan.md) 第 5 节验收矩阵
 - 详细实测报告：[M8 实施与验证报告](m8-report.md)、[UAT 修复记录](uat-fixes.md)
 
 ## 1. 验证基线
 
-- 默认测试：`.\\.venv312\\Scripts\\python.exe -m pytest -m "not gpu" -q` → **568 passed, 1 deselected**（M8 为 515；UAT 修复新增空格/数字规范化、对齐空格映射、标点断句及回归覆盖）。
-- GPU/真实模型测试：`tests/gpu/test_qwen3_gpu.py`（M5 30 秒样例 0.6B/1.7B 独立子进程）通过；M7 真实 0.6B 主窗口 30 秒 E2E 19.55 s 写出 7 条字幕；M8/UAT 修复后完整 `samples/sample.mp3` 0.6B（96.90 s，331 条）/ 1.7B（104.25 s，323 条）全部写出 SRT，0 重叠、0 行宽/禁则违规、0 条内停顿标点、中文字符间空格 0；27 条夹具真实批量运行（0.6B 23/27、1.7B 24/27）；离线环境+不可用代理 3 条夹具通过。
+- 默认测试：`.\\.venv312\\Scripts\\python.exe -m pytest -m "not gpu" -q` → **569 passed, 1 deselected**（M8 为 515；UAT 修复新增空格/数字规范化、对齐空格映射、标点断句、单行字幕及回归覆盖）。
+- GPU/真实模型测试：`tests/gpu/test_qwen3_gpu.py`（M5 30 秒样例 0.6B/1.7B 独立子进程）通过；M7 真实 0.6B 主窗口 30 秒 E2E 19.55 s 写出 7 条字幕；M8/UAT 修复后完整 `samples/sample.mp3` 0.6B（93.33 s，331 条）/ 1.7B（108.81 s，323 条）全部写出 SRT，0 重叠、全部单行无换行（`multiline_blocks=0`）、0 条内停顿标点、中文字符间空格 0；27 条夹具真实批量运行（0.6B 23/27、1.7B 24/27）；离线环境+不可用代理 3 条夹具通过。
 - 真实数据/产物：`artifacts/m8/full_06b/`、`full_17b/`、`artifacts/m8/fixtures/`、`fixtures_06b.json`、`fixtures_17b.json`、`artifacts/m5/`、`artifacts/m6/`、`artifacts/m7/`（均在本地，不纳入 Git）。
 
 ## 2. FR-01–FR-10 验收矩阵
@@ -40,7 +40,8 @@
 - 中文间空格：新增 `normalize_transcript_text()`，完整样例两模型 `han-han-space=0`、中文标点旁空格 0；`tests/text/test_normalize.py`。
 - 按标点断句：`LayoutConfig.split_on_punctuation=True`，逗号/顿号/句号/问号/感叹号/分号/冒号/省略号逐条成句；完整样例两模型 `mid_pause_punct=0`（331/323 条）；对齐阶段保护空格后回映偏移，模型原逗号在无停顿矛盾时保留，避免 `TTYSSH`/`devptySSH` 粘连。
 - 英文后中文数字：紧邻英文字母/数字的中文数字转阿拉伯数字并保持受保护格式，`Freedom一百→Freedom 100`、`ADM三A→ADM3A`、`ASR三三→ASR33`、`VT五零→VT50`、`X三点六四→X3.64`；完整样例相关案例全部转换，`coding一个游戏` 等 lexical 词不误改；独立中文数字 ITN 豁免不变。
-- 自动化：**568 passed, 1 deselected**；27 条夹具 0.6B 23/27、1.7B 24/27；完整样例 0.6B 96.90 s/331 条、1.7B 104.25 s/323 条，0 重叠/0 行宽禁则违规/UTF-8 BOM+CRLF。详见 [UAT 修复记录](uat-fixes.md)。
+- 单行字幕：`LayoutConfig.single_line=True`，每条字幕只输出一行且不自动插入换行（示例第 16 条 `设备小型化一直是技术演进的核心方向，` 不再拆开“技术”）；完整样例两模型 `multiline_blocks=0`，6 秒时长与标点断句继续生效；`single_line=false` 保留旧两行换行/行宽禁则实现与测试。
+- 自动化：**569 passed, 1 deselected**；27 条夹具 0.6B 23/27、1.7B 24/27；完整样例 0.6B 93.33 s/331 条、1.7B 108.81 s/323 条，0 重叠/全部单行无换行/UTF-8 BOM+CRLF。详见 [UAT 修复记录](uat-fixes.md)。
 
 ## 5. 结论
 
