@@ -2,7 +2,8 @@
 # Run from anywhere: powershell -ExecutionPolicy Bypass -File scripts\build_m9.ps1
 # Model weights and user config are NOT included; they live under %LOCALAPPDATA%/%APPDATA%.
 param(
-    [switch]$Clean
+    [switch]$Clean,
+    [switch]$ExternalCuda
 )
 
 $ErrorActionPreference = "Stop"
@@ -24,6 +25,8 @@ if (-not $pyiVersion) {
 
 if ($Clean) {
     Remove-Item (Join-Path $root "dist\Voice2SRT") -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-Item (Join-Path $root "dist\Voice2SRT-lite") -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-Item (Join-Path $root "dist\Voice2SRT-GPU-Runtime-CUDA12.8-cuDNN9") -Recurse -Force -ErrorAction SilentlyContinue
     Remove-Item (Join-Path $root "build\m9") -Recurse -Force -ErrorAction SilentlyContinue
 }
 
@@ -62,4 +65,18 @@ $exe = Join-Path $distPath "Voice2SRT\Voice2SRT.exe"
 if (-not (Test-Path $exe)) {
     throw "Packaged executable not found: $exe"
 }
-Write-Host "Built: $exe"
+Write-Host "Built full package: $exe"
+
+if ($ExternalCuda) {
+    Write-Host "Preparing lite package + external CUDA/cuDNN runtime pack..."
+    & $py (Join-Path $root "scripts\prepare_m9_cuda_runtime.py") `
+        --full-dir (Join-Path $distPath "Voice2SRT") `
+        --lite-dir (Join-Path $distPath "Voice2SRT-lite") `
+        --runtime-dir (Join-Path $distPath "Voice2SRT-GPU-Runtime-CUDA12.8-cuDNN9") `
+        --clean
+    if ($LASTEXITCODE -ne 0) {
+        throw "CUDA runtime split failed with exit code $LASTEXITCODE"
+    }
+    Write-Host "Built lite package: $(Join-Path $distPath 'Voice2SRT-lite\Voice2SRT.exe')"
+    Write-Host "Built runtime pack: $(Join-Path $distPath 'Voice2SRT-GPU-Runtime-CUDA12.8-cuDNN9')"
+}

@@ -1,13 +1,13 @@
 # Voice2SRT 验收记录（M8 / UAT）
 
-- 版本：v1.3
+- 版本：v1.4
 - 日期：2026-12-22
 - 对应计划：[开发计划](development-plan.md) 第 5 节验收矩阵
 - 详细实测报告：[M8 实施与验证报告](m8-report.md)、[UAT 修复记录](uat-fixes.md)、[M9 打包与交付报告](m9-report.md)
 
 ## 1. 验证基线
 
-- 默认测试：`.\\.venv312\\Scripts\\python.exe -m pytest -m "not gpu" -q` → **575 passed, 1 deselected**（M8 为 515；UAT 修复新增规范化/标点断句/单行字幕回归，M9 新增 `tests/test_packaging.py` 6 项 frozen 阶段命令/入口/资源检查）。
+- 默认测试：`.\\.venv312\\Scripts\\python.exe -m pytest -m "not gpu" -q` → **582 passed, 1 deselected**（M8 为 515；UAT 修复新增规范化/标点断句/单行字幕回归，M9 新增 `tests/test_packaging.py` 6 项与 `tests/test_gpu_runtime.py` 7 项：外部运行库检测/manifest/缺失提示/配置/流水线快速失败）。
 - GPU/真实模型测试：`tests/gpu/test_qwen3_gpu.py`（M5 30 秒样例 0.6B/1.7B 独立子进程）通过；M7 真实 0.6B 主窗口 30 秒 E2E 19.55 s 写出 7 条字幕；M8/UAT 修复后完整 `samples/sample.mp3` 0.6B（93.33 s，331 条）/ 1.7B（108.81 s，323 条）全部写出 SRT，0 重叠、全部单行无换行（`multiline_blocks=0`）、0 条内停顿标点、中文字符间空格 0；27 条夹具真实批量运行（0.6B 23/27、1.7B 24/27）；离线环境+不可用代理 3 条夹具通过。
 - 真实数据/产物：`artifacts/m8/full_06b/`、`full_17b/`、`artifacts/m8/fixtures/`、`fixtures_06b.json`、`fixtures_17b.json`、`artifacts/m5/`、`artifacts/m6/`、`artifacts/m7/`（均在本地，不纳入 Git）。
 
@@ -45,10 +45,10 @@
 
 ## 5. M9 打包与干净环境冒烟
 
-- 目录式打包产物：`dist\Voice2SRT\Voice2SRT.exe`（安全瘦身后 7,130 文件，4,950,258,277 字节 ≈ 4,720.9 MiB；`Voice2SRT.exe` SHA256 `31A2BAB7E8B0ACCD4EDBB147B24358044D514F520F4AB716F47AFC8DCABFF3F3`），内置 FFmpeg/Silero VAD/默认模型模板，模型权重数为 0。
-- 安全瘦身：通过 `--exclude-module av/numba/llvmlite/pandas/torchaudio` 排除运行时未加载模块，体积 4,947.4→4,720.9 MiB（-226.5 MiB）；真实推理加载了全部 `torch/lib` CUDA/cuDNN DLL，因此未裁减任何 CUDA 运行库。
-- 瘦身后干净用户目录冒烟（全新 `APPDATA`/`LOCALAPPDATA` + 预置本地 1.7B 模型 junction）：首次启动自动生成 `models.toml`/`models.last_good.toml`；真实转写成功（真实 `Qwen3-ASR-1.7B`+对齐器，46.1 s 墙钟/43.86 s 应用内，13 条、918 字节 SRT，UTF-8 BOM+CRLF，单行无换行）；安装目录前后逐路径+大小完全一致（零写入）；日志/临时目录在用户目录且无工作区残留；未重复 4.7 GB 真实下载（按 T9.2 使用预置模型目录）。
-- 详见 [M9 打包与交付报告](m9-report.md)。已知限制：包体积约 4,720.9 MiB（约 4.61 GiB）、无代码签名/自定义图标、目录式无安装器/卸载器。
+- 目录式打包产物：完整版 `dist\Voice2SRT`（4,950,269,533 字节 ≈ 4,720.9 MiB，7,130 文件）、轻量版 `dist\Voice2SRT-lite`（1,759,657,117 字节 ≈ 1,678.1 MiB，7,106 文件，CUDA/cuDNN DLL 数量 0，保留 `torch_cuda.dll` 等核心）、外置运行库包 `dist\Voice2SRT-GPU-Runtime-CUDA12.8-cuDNN9`（3,190,616,647 字节 ≈ 3,042.8 MiB，24 DLL + `runtime_manifest.json`，版本 CUDA 12.8/cuDNN 9.10.2/torch 2.9.1+cu128）；`Voice2SRT.exe` SHA256 `2D8E152F0E90C423A0E3ADC11EF573032D3D5D894C03DF1779A3A0650985B488`；模型权重数 0。
+- 安全瘦身：通过 `--exclude-module av/numba/llvmlite/pandas/torchaudio` 排除运行时未加载模块，完整版 4,947.4→4,720.9 MiB（-226.5 MiB）；真实推理加载了全部 `torch/lib` CUDA/cuDNN DLL，因此未裁减任何 CUDA 功能，而是为轻量版完整移入外置运行库包。
+- 外置运行库验证（全新 `APPDATA`/`LOCALAPPDATA` + 本地 1.7B 模型）：轻量版自动发现同级运行库包后真实转写成功（41.1 s 墙钟/38.23 s 应用内，13 条、918 字节 SRT，UTF-8 BOM+CRLF，单行无换行）；运行时模块监控显示 CUDA/cuDNN DLL 均从 `dist\Voice2SRT-GPU-Runtime-CUDA12.8-cuDNN9` 加载；临时移走运行库包后轻量版 0.11 s 内给出中文安装提示（含 CUDA 12.8/cuDNN 9.10.x、目标目录、`cuda_runtime_dir`/`VOICE2SRT_CUDA_DIR`、缺失 24 DLL、完整版替代方案），不生成 SRT、不静默回退 CPU；完整版重建后同环境真实冒烟成功（28.1 s，13 条/918 字节）；安装目录零写入，首次启动生成 `models.toml`/`models.last_good.toml`。
+- 详见 [M9 打包与交付报告](m9-report.md)。已知限制：完整版 4,720.9 MiB；轻量版 1,678.1 MiB 需外置/全局 CUDA 12.8 ABI + cuDNN 9.10.x 运行库且当前不自动下载 3 GB 运行库包；无代码签名/自定义图标、目录式无安装器/卸载器；未重复 4.7 GB 真实模型下载（按 T9.2 使用预置模型目录）。
 
 ## 6. 结论
 

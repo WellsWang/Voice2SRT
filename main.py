@@ -13,6 +13,10 @@ def _run_stage_mode(argv: list[str]) -> int:
         return 2
     stage = argv[2]
     stage_args = argv[3:]
+    # Register any external CUDA/cuDNN runtime directory before torch is imported.
+    from voice2srt.gpu_runtime import configure_cuda_runtime
+
+    configure_cuda_runtime()
     if stage == "asr":
         from voice2srt.workers.asr_stage import main as stage_main
     else:

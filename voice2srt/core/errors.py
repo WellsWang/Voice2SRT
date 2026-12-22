@@ -63,6 +63,10 @@ class ModelLoadError(Voice2SRTError):
     """A local model could not be loaded for inference."""
 
 
+class GpuRuntimeError(Voice2SRTError):
+    """The external GPU runtime (CUDA/cuDNN) is missing or incompatible."""
+
+
 class ModelOutOfMemoryError(ModelLoadError):
     """Model loading/inference ran out of GPU or system memory."""
 
@@ -116,6 +120,7 @@ __all__ = [
     "InsufficientDiskSpaceError",
     "DownloadCancelled",
     "ModelLoadError",
+    "GpuRuntimeError",
     "ModelOutOfMemoryError",
     "ModelInferenceError",
     "AlignmentError",

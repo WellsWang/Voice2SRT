@@ -33,6 +33,7 @@ _SETTINGS_TOP_KEYS = frozenset(
         "vad",
         "layout",
         "download",
+        "cuda_runtime_dir",
     }
 )
 _PAUSE_KEYS = frozenset({"sentence_s", "clause_s", "min_silence_ratio"})
@@ -291,6 +292,7 @@ class AppConfig:
     download: DownloadConfig = field(default_factory=DownloadConfig)
     keep_punctuation_default: bool = True
     offline_inference: bool = True
+    cuda_runtime_dir: str = ""
     paths: AppPaths = field(default_factory=AppPaths.for_user)
 
     def __post_init__(self) -> None:
@@ -299,6 +301,8 @@ class AppConfig:
             raise ValueError(f"sample_rate 在首版固定为 {SAMPLE_RATE} Hz")
         _require_bool("keep_punctuation_default", self.keep_punctuation_default)
         _require_bool("offline_inference", self.offline_inference)
+        if not isinstance(self.cuda_runtime_dir, str):
+            raise ValueError("cuda_runtime_dir 必须是字符串")
         if not isinstance(self.paths, AppPaths):
             raise ValueError("paths 必须是 AppPaths")
 
@@ -332,6 +336,11 @@ def _apply_settings(config: AppConfig, data: Mapping[str, Any]) -> AppConfig:
         updates["offline_inference"] = _require_bool(
             "offline_inference", data["offline_inference"]
         )
+    if "cuda_runtime_dir" in data:
+        value = data["cuda_runtime_dir"]
+        if not isinstance(value, str):
+            raise ValueError("cuda_runtime_dir 必须是字符串")
+        updates["cuda_runtime_dir"] = value.strip()
     if "pause" in data:
         section = _read_section(data, "pause", _PAUSE_KEYS)
         updates["pause"] = replace(config.pause, **section)

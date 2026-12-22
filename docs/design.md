@@ -1,8 +1,8 @@
 # Voice2SRT 设计文档
 
-- 版本：v1.4
+- 版本：v1.5
 - 日期：2026-12-22
-- 状态：M1–M9 已完成；UAT 反馈修复（中文空格清理、按停顿标点逐条拆句、英文后中文数字转阿拉伯数字、默认单行字幕无换行）与 PyInstaller onedir 打包交付已完成，详见 [UAT 修复记录](uat-fixes.md)、[M9 打包与交付报告](m9-report.md)；T6.7 独立中文数字 ITN 仍按验收决定豁免
+- 状态：M1–M9 已完成；UAT 反馈修复与 PyInstaller onedir 打包交付（完整版 + 轻量版 + 外置 CUDA 12.8/cuDNN 9 运行库包）已完成，详见 [UAT 修复记录](uat-fixes.md)、[M9 打包与交付报告](m9-report.md)；T6.7 独立中文数字 ITN 仍按验收决定豁免
 - 变更记录：
   - v0.1：音频解码、本地识别、采样级时间轴、停顿断句、标点开关、SRT 输出。
   - v0.2：新增“识别模型”下拉菜单、本地模型标识“（本地）”、缺失模型确认下载、下载进度与下载完成后启用流程。
@@ -18,6 +18,7 @@
   - v1.2（UAT 修复）：`text/normalize.py` 在 ASR 后、对齐前清理中文之间/中文标点旁空格，并把紧邻英文字母/数字的中文数字串转阿拉伯数字（`Freedom一百 → Freedom 100`、`ADM三A → ADM3A`、`ASR三三 → ASR33` 等；`coding一个游戏` 等 lexical 词不误改）；对齐阶段对英文旁标点插入保护空格并将单元字符偏移映射回规范文本，避免 `Terminal，Linux` 被对齐器合并成单一单元；`LayoutConfig.split_on_punctuation`（默认 `true`）按文本停顿标点（逗号、顿号、句号、问号/感叹号、分号、冒号、省略号）逐条断句；模型原文已有逗号/句号在 `NONE` 停顿边界保留不再删除，避免英文粘连并保证按标点断句。独立中文数字 ITN 豁免不变。详见 [UAT 修复记录](uat-fixes.md)。
   - v1.3（UAT 单行字幕）：`LayoutConfig.single_line`（默认 `true`）让每条字幕文本只输出一行，不再按 16 汉字宽度自动折行，避免中文词语在字间被拆开（如“技/术”）；6 秒时长限制与标点/停顿断句继续生效，`single_line=false` 恢复旧两行换行与行宽禁则行为。
   - v1.4（M9 打包交付）：PyInstaller 6.22.3 `onedir/windowed` 打包 `dist\Voice2SRT\Voice2SRT.exe`，内置 Python/PyTorch CUDA/transformers/qwen_asr/onnxruntime/FFmpeg/Silero VAD/默认模型模板，不含模型权重与用户配置；frozen 模式 ASR/对齐阶段子进程通过同一可执行文件的 `--voice2srt-stage <asr|align>` 自派发保持进程隔离；`--voice2srt-smoke` 提供非交互真实窗口/真实流水线冒烟；`scripts/build_m9.ps1` 为可复现构建入口。详见 [M9 打包与交付报告](m9-report.md)。
+  - v1.5（外置 GPU 运行库轻量版）：`scripts/build_m9.ps1 -ExternalCuda` 通过 `scripts/prepare_m9_cuda_runtime.py` 生成轻量版 `dist\Voice2SRT-lite`（1,678.1 MiB，保留 PyTorch 核心 DLL，移出 24 个 CUDA/cuDNN DLL）及 `dist\Voice2SRT-GPU-Runtime-CUDA12.8-cuDNN9`（3,042.8 MiB，含 `runtime_manifest.json`）；新增 `voice2srt/gpu_runtime.py` 与 `AppConfig.cuda_runtime_dir`：不导入 torch 检测内置/外部/全局 CUDA 12.8 + cuDNN 9 运行库，校验 manifest/文件、注册 `os.add_dll_directory()` 并通过 `VOICE2SRT_CUDA_DIR` 传入 ASR/对齐阶段子进程；缺失驱动或运行库时由流水线抛出 `GpuRuntimeError` 并显示中文安装提示，不静默回退 CPU；轻量版同级运行库包可自动发现，版本固定匹配 `torch 2.9.1+cu128`（CUDA 12.8 ABI + cuDNN 9.10.2）。
 
 相关文档：[模型选择评估](model-selection.md)、[M0 可行性验证报告](m0-feasibility.md)、[M2 实施与验证报告](m2-report.md)、[M3 实施与验证报告](m3-report.md)、[M4 实施与验证报告](m4-report.md)、[M5 实施与验证报告](m5-report.md)、[M6 实施与验证报告](m6-report.md)、[M7 实施与验证报告](m7-report.md)、[M8 实施与验证报告](m8-report.md)、[UAT 修复记录](uat-fixes.md)、[M9 打包与交付报告](m9-report.md)、[验收记录](acceptance.md)
 

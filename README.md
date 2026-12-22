@@ -2,16 +2,16 @@
 
 本地语音转 SRT 字幕的 Windows 桌面应用（Tkinter UI，本地中文/英文/数字语音识别，未来可扩展在线模型）。
 
-> 当前进度：**M0–M9 全部完成（M0 附条件；M9 目录式打包与交付已完成）**。应用已完成模型选择/本地标识/确认下载与进度、FFmpeg 解码、内置 Silero VAD、分块规划、本地 Qwen3-ASR/Qwen3-ForcedAligner 进程隔离子进程、停顿分类/文本保护/标点重建与开关/按停顿标点逐条断句/单行字幕输出，以及 `TranscriptionPipeline` 真实流水线与 SRT 原子写出；“打开输出目录”在写出成功后可用。UAT 修复覆盖：中文之间多余空格清理、逗号/顿号/句号/问号等停顿标点逐条成字幕、英文后中文数字转阿拉伯数字（`Freedom一百 → Freedom 100`、`ADM三A → ADM3A`）、每条字幕默认单行无换行（不再把“技术”等词在字间断开）。M9 已生成 PyInstaller onedir 包 `dist\Voice2SRT\Voice2SRT.exe`（已安全瘦身至 4,720.9 MiB ≈ 4.61 GiB，内置 Python/CUDA/PyTorch/FFmpeg/Silero VAD），真实 1.7B 模型 30 秒音频冒烟成功；干净用户目录首次启动生成 `models.toml`，安装目录零写入。`pytest -m "not gpu"` **575 passed, 1 deselected**。独立中文数字 ITN 仍按验收豁免；人工听测/人工逐词时间标注/真实鼠标与 Explorer 交互为待人工签字项。见 [开发计划](docs/development-plan.md)、[M8 实施与验证报告](docs/m8-report.md)、[UAT 修复记录](docs/uat-fixes.md)、[M9 打包与交付报告](docs/m9-report.md) 与 [验收记录](docs/acceptance.md)。
+> 当前进度：**M0–M9 全部完成（M0 附条件；M9 目录式打包与交付已完成，含轻量版 + 外置 GPU 运行库包）**。应用已完成模型选择/本地标识/确认下载与进度、FFmpeg 解码、内置 Silero VAD、分块规划、本地 Qwen3-ASR/Qwen3-ForcedAligner 进程隔离子进程、停顿分类/文本保护/标点重建与开关/按停顿标点逐条断句/单行字幕输出，以及 `TranscriptionPipeline` 真实流水线与 SRT 原子写出；“打开输出目录”在写出成功后可用。UAT 修复覆盖：中文之间多余空格清理、逗号/顿号/句号/问号等停顿标点逐条成字幕、英文后中文数字转阿拉伯数字（`Freedom一百 → Freedom 100`、`ADM三A → ADM3A`）、每条字幕默认单行无换行（不再把“技术”等词在字间断开）。M9 打包提供：完整版 `dist\Voice2SRT`（4,720.9 MiB，内置 CUDA）、轻量版 `dist\Voice2SRT-lite`（1,678.1 MiB，不含 CUDA/cuDNN）与外置运行库包 `dist\Voice2SRT-GPU-Runtime-CUDA12.8-cuDNN9`（3,042.8 MiB，CUDA 12.8 + cuDNN 9.10.2）；轻量版缺失运行库时给出中文安装提示，配置后真实 1.7B 冒烟成功。`pytest -m "not gpu"` **582 passed, 1 deselected**。独立中文数字 ITN 仍按验收豁免；人工听测/人工逐词时间标注/真实鼠标与 Explorer 交互为待人工签字项。见 [开发计划](docs/development-plan.md)、[M8 实施与验证报告](docs/m8-report.md)、[UAT 修复记录](docs/uat-fixes.md)、[M9 打包与交付报告](docs/m9-report.md) 与 [验收记录](docs/acceptance.md)。
 
 ## 文档
 
-- [设计文档](docs/design.md)（v1.4）
+- [设计文档](docs/design.md)（v1.5）
 - [模型选择评估](docs/model-selection.md)（v0.5）
-- [开发计划](docs/development-plan.md)（v2.0）
-- [验收记录（FR-01–FR-10）](docs/acceptance.md)（v1.3）
+- [开发计划](docs/development-plan.md)（v2.1）
+- [验收记录（FR-01–FR-10）](docs/acceptance.md)（v1.4）
 - [UAT 修复记录](docs/uat-fixes.md)（v1.1）
-- [M9 打包与交付报告](docs/m9-report.md)（v1.0）
+- [M9 打包与交付报告](docs/m9-report.md)（v1.2）
 - [M0 可行性验证报告](docs/m0-feasibility.md)
 - [M2 实施与验证报告](docs/m2-report.md)
 - [M3 实施与验证报告](docs/m3-report.md)
@@ -25,23 +25,35 @@
 
 ### 方式一：打包版（无需 Python 环境）
 
+**完整版（内置 CUDA/cuDNN，开箱即用，约 4,720.9 MiB）**
+
 ```powershell
 .\dist\Voice2SRT\Voice2SRT.exe
 ```
 
-- 整个 `dist\Voice2SRT` 文件夹需保持完整（`Voice2SRT.exe` 与 `_internal` 同级），体积约 4,720.9 MiB（约 4.61 GiB，已做安全瘦身：排除未使用的 `av/numba/llvmlite/pandas/torchaudio`；包含完整 PyTorch CUDA 运行库），首次启动约 2 秒。
-- 打包版不包含模型权重和用户配置：首次启动自动生成 `%APPDATA%\Voice2SRT\models.toml`；模型在 `%LOCALAPPDATA%\Voice2SRT\models\`；日志在 `%LOCALAPPDATA%\Voice2SRT\logs\voice2srt.log`。
-- 可直接删除/替换 `dist\Voice2SRT` 目录升级或卸载，不会删除 `%APPDATA%`/`%LOCALAPPDATA%` 下的用户配置、日志与模型。
+**轻量版（不含 CUDA/cuDNN，约 1,678.1 MiB）+ 外置 GPU 运行库包（约 3,042.8 MiB）**
+
+```powershell
+.\dist\Voice2SRT-lite\Voice2SRT.exe
+```
+
+- 轻量版需要匹配的 GPU 运行库包 `Voice2SRT-GPU-Runtime-CUDA12.8-cuDNN9`（CUDA 12.8 + cuDNN 9.10.2；与轻量版文件夹同级放置即可自动发现，或复制到 `%LOCALAPPDATA%\Voice2SRT\runtimes\cuda12.8-cudnn9\`）。
+- 也可在 `%APPDATA%\Voice2SRT\settings.toml` 设置 `cuda_runtime_dir = "D:\\path\\to\\Voice2SRT-GPU-Runtime-CUDA12.8-cuDNN9"`，或设置环境变量 `VOICE2SRT_CUDA_DIR`；系统已安装匹配的全局 CUDA Toolkit 12.8 + cuDNN 9.10.x 时可通过 `CUDA_PATH`/`CUDNN_PATH` 复用（CUDA 11/13 或 cuDNN 8 不兼容）。
+- 轻量版缺失运行库/驱动时，点击“开始生成”会给出中文安装提示（所需版本、放置目录、配置方式、缺失 DLL 列表），不会静默回退 CPU；不会自动下载 3 GB 运行库包（随附/手动放置或配置目录）。
+- 整个程序文件夹需保持完整（`Voice2SRT.exe` 与 `_internal` 同级）；打包版不包含模型权重和用户配置：首次启动自动生成 `%APPDATA%\Voice2SRT\models.toml`；模型在 `%LOCALAPPDATA%\Voice2SRT\models\`；日志在 `%LOCALAPPDATA%\Voice2SRT\logs\voice2srt.log`。
+- 可直接删除/替换程序目录升级或卸载，不会删除 `%APPDATA%`/`%LOCALAPPDATA%` 下的用户配置、日志与模型；外置运行库包可独立保留/复用。
 - 重新打包：
   ```powershell
   uv pip install --python .venv312\Scripts\python.exe pyinstaller
-  powershell -ExecutionPolicy Bypass -File scripts\build_m9.ps1 -Clean
+  powershell -ExecutionPolicy Bypass -File scripts\build_m9.ps1 -Clean                  # 仅完整版
+  powershell -ExecutionPolicy Bypass -File scripts\build_m9.ps1 -Clean -ExternalCuda    # 完整版 + 轻量版 + 运行库包
   ```
 - 非交互冒烟诊断（创建正常主窗口并经相同控制器跑真实流水线，输出 JSON 报告）：
   ```powershell
   .\dist\Voice2SRT\Voice2SRT.exe --voice2srt-smoke <audio.mp3|wav> <output_dir> <result.json> [model_id]
+  .\dist\Voice2SRT-lite\Voice2SRT.exe --voice2srt-smoke <audio.mp3|wav> <output_dir> <result.json> [model_id]
   ```
-- 已知限制/故障排查：包体积较大、未代码签名（SmartScreen 可能提示未知发布者）、目录式交付无安装器/卸载器；若启动失败请检查 `%LOCALAPPDATA%\Voice2SRT\logs\voice2srt.log` 或运行上述 `--voice2srt-smoke` 查看 JSON 错误。详见 [M9 打包与交付报告](docs/m9-report.md)。
+- 已知限制/故障排查：完整版包体积较大、未代码签名（SmartScreen 可能提示未知发布者）、目录式交付无安装器/卸载器；轻量版需要外置运行库包且版本固定为 CUDA 12.8 ABI + cuDNN 9.10.x。若启动失败请检查 `%LOCALAPPDATA%\Voice2SRT\logs\voice2srt.log` 或运行上述 `--voice2srt-smoke` 查看 JSON 错误。详见 [M9 打包与交付报告](docs/m9-report.md)。
 
 ### 方式二：源码环境
 

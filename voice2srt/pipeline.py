@@ -29,6 +29,7 @@ from voice2srt.audio.vad import SileroVad, VadResult
 from voice2srt.config import AppConfig, LayoutConfig, PauseConfig
 from voice2srt.core.errors import (
     AlignmentError,
+    GpuRuntimeError,
     ModelInferenceError,
     ModelLoadError,
     NoSpeechError,
@@ -41,6 +42,7 @@ from voice2srt.core.events import (
     StageEvent,
 )
 from voice2srt.core.models import AlignedUnit, JobConfig
+from voice2srt.gpu_runtime import configure_cuda_runtime
 from voice2srt.models.manager import ModelManager
 from voice2srt.paths import resolve_output_path
 from voice2srt.subtitle.pauses import (
@@ -355,6 +357,9 @@ class TranscriptionPipeline:
         bound: BoundModel = bind_model(self.manager, job.model_id)
         if bound.aligner is None:
             raise ModelLoadError(f"模型 {bound.display_name} 缺少对齐组件，无法生成字幕")
+        runtime_status = configure_cuda_runtime(self.config.cuda_runtime_dir)
+        if not runtime_status.ready:
+            raise GpuRuntimeError(runtime_status.message)
         output_path = resolve_output_path(job.audio_path, job.output_dir)
         progress = _WeightedProgress(emit)
         warnings: list[str] = []
