@@ -11,6 +11,7 @@ from __future__ import annotations
 import time
 import tkinter as tk
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -19,7 +20,8 @@ from voice2srt.core.events import CancelledEvent, DoneEvent, StageEvent
 from voice2srt.core.state import UiState
 from voice2srt.models.fakes import FakeInstaller, write_fake_component
 from voice2srt.models.manager import EMPTY_CATALOG_MESSAGE, ModelManager
-from voice2srt.ui.main_window import MainWindow
+from voice2srt.ui import main_window as main_window_module
+from voice2srt.ui.main_window import MainWindow, open_output_location
 from tests.models.helpers import DEFAULT_TEMPLATE_TEXT, make_paths, model_block
 from tests.ui.helpers import ManualRunner
 
@@ -376,3 +378,94 @@ def test_processing_control_states_and_cancel_button(tmp_path):
         assert "已取消处理" in window.log_text.get("1.0", "end")
     finally:
         _cleanup(window)
+
+
+# ---------------------------------------------------------------------------
+# M7: output-ready button and opening the output location
+# ---------------------------------------------------------------------------
+
+
+def test_open_output_button_enables_after_success_and_opens_output(tmp_path, monkeypatch):
+    target = tmp_path / "audio.srt"
+    result = SimpleNamespace(output_path=target, cue_count=2)
+
+    def processing_work(job, emit, cancel):
+        target.write_text("1\n", encoding="utf-8")
+        emit(StageEvent(stage="write", message="正在写出字幕文件"))
+        emit(DoneEvent(result=result, message="生成完成：audio.srt（2 条字幕）"))
+
+    window, paths, fake, manager, runner = _make_window(
+        tmp_path, processing_work=processing_work, with_local_06=True
+    )
+    try:
+        _select_combo_index(window, 1)
+        audio = tmp_path / "audio.mp3"
+        audio.write_bytes(b"fake audio")
+        window._audio_path = audio
+        window.audio_var.set(str(audio))
+        assert _is_disabled(window.open_output_button)  # nothing generated yet
+
+        window.start_button.invoke()
+        window.update_idletasks()
+        assert window.controller.state is UiState.PROCESSING
+        assert _is_disabled(window.open_output_button)
+
+        runner.run_all()
+        window._pump.poll_now()
+        window.update_idletasks()
+        assert window.controller.state is UiState.IDLE
+        assert window.controller.last_output_path == target
+        assert not _is_disabled(window.open_output_button)
+        assert window.status_var.get() == "生成完成：audio.srt（2 条字幕）"
+        assert not _is_disabled(window.start_button)
+        assert _is_disabled(window.cancel_button)
+
+        opened: list[Path] = []
+        monkeypatch.setattr(
+            main_window_module, "open_output_location", lambda path: opened.append(Path(path))
+        )
+        window.open_output_button.invoke()
+        window.update_idletasks()
+        assert opened == [target]
+        assert window.controller.state is UiState.IDLE  # opening output does not change state
+    finally:
+        _cleanup(window)
+
+
+def test_open_output_location_uses_explorer_select_and_fallback(tmp_path, monkeypatch):
+    if main_window_module.os.name != "nt":
+        pytest.skip("Windows Explorer behavior test")
+    target = tmp_path / "audio.srt"
+    target.write_text("1\n", encoding="utf-8")
+    calls: list[list[str]] = []
+
+    def fake_popen(args, **kwargs):
+        calls.append(list(args))
+        return SimpleNamespace()
+
+    monkeypatch.setattr(main_window_module.subprocess, "Popen", fake_popen)
+    open_output_location(target)
+    assert calls[-1] == ["explorer", "/select,", str(target)]
+
+    directory = tmp_path / "out"
+    directory.mkdir()
+    open_output_location(directory)
+    assert calls[-1] == ["explorer", str(directory)]
+
+    with pytest.raises(FileNotFoundError):
+        open_output_location(tmp_path / "missing" / "nested" / "x.srt")
+
+    # If launching Explorer fails, fall back to os.startfile on the parent directory.
+    def failing_popen(args, **kwargs):
+        raise OSError("no explorer")
+
+    started: list[str] = []
+    monkeypatch.setattr(main_window_module.subprocess, "Popen", failing_popen)
+    monkeypatch.setattr(
+        main_window_module.os,
+        "startfile",
+        lambda path: started.append(str(path)),
+        raising=False,
+    )
+    open_output_location(target)
+    assert started == [str(target.parent)]

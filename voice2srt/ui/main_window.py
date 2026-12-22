@@ -8,13 +8,15 @@ QueuePump; background threads never touch widgets.
 from __future__ import annotations
 
 import os
+import subprocess
+import sys
 import time
 import tkinter as tk
 import webbrowser
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
-from voice2srt.config import DownloadConfig
+from voice2srt.config import AppConfig, DownloadConfig
 from voice2srt.core.events import DownloadProgressEvent
 from voice2srt.core.state import UiState
 from voice2srt.models.manager import ModelManager, ModelOption
@@ -32,6 +34,32 @@ _STATUS_PREFIX = {"WARNING": "[警告] ", "ERROR": "[错误] ", "CRITICAL": "[�
 _PLACEHOLDER_OUTPUT = "默认：与音频文件同目录"
 
 
+def open_output_location(path: Path) -> None:
+    """Reveal a generated SRT in Explorer (or open its directory); no shell."""
+    target = Path(path)
+    if not target.exists() and not target.parent.exists():
+        raise FileNotFoundError(f"输出位置不存在：{target}")
+    if os.name == "nt":
+        try:
+            if target.is_file():
+                subprocess.Popen(["explorer", "/select,", str(target)])  # noqa: S603
+            else:
+                subprocess.Popen(["explorer", str(target)])  # noqa: S603
+            return
+        except OSError:
+            if target.is_file():
+                os.startfile(str(target.parent))  # type: ignore[attr-defined]
+            else:
+                os.startfile(str(target))  # type: ignore[attr-defined]
+            return
+    if sys.platform == "darwin":
+        args = ["open", "-R", str(target)] if target.is_file() else ["open", str(target)]
+        subprocess.Popen(args)  # noqa: S603
+        return
+    directory = target.parent if target.is_file() else target
+    webbrowser.open(directory.as_uri())
+
+
 class MainWindow(tk.Tk):
     """Tk root window implementing :class:`AppView`."""
 
@@ -44,6 +72,7 @@ class MainWindow(tk.Tk):
         runner: BackgroundRunner | None = None,
         processing_work: ProcessingWork | None = None,
         pump_interval_ms: int = 50,
+        config: AppConfig | None = None,
     ) -> None:
         super().__init__()
         self.manager = manager
@@ -56,6 +85,7 @@ class MainWindow(tk.Tk):
         self._has_models = False
         self._audio_path: Path | None = None
         self._output_dir: Path | None = None
+        self._last_output_path: Path | None = None
         self._download_dialog: DownloadDialog | None = None
         self._closing = False
         self.controller: AppController | None = None
@@ -69,6 +99,7 @@ class MainWindow(tk.Tk):
             runner=runner,
             download_config=download_config,
             processing_work=processing_work,
+            config=config,
         )
         self._pump = QueuePump(
             self,
@@ -297,8 +328,13 @@ class MainWindow(tk.Tk):
             self.controller.cancel_current()
 
     def _on_open_output(self) -> None:
-        # M3 has no real SRT output yet; the button is enabled in M7 once a pipeline writes one.
-        return
+        path = self._last_output_path
+        if path is None:
+            return
+        try:
+            open_output_location(path)
+        except Exception as exc:  # noqa: BLE001 - user-visible error only
+            self.show_error("无法打开输出目录", f"无法打开输出位置：\n{path}\n\n{exc}")
 
     # ------------------------------------------------------------- AppView protocol
 
@@ -420,6 +456,10 @@ class MainWindow(tk.Tk):
     def show_info(self, title: str, message: str) -> None:
         messagebox.showinfo(title, message, parent=self)
 
+    def show_output_ready(self, path: Path | None) -> None:
+        self._last_output_path = Path(path) if path is not None else None
+        self._update_controls()
+
     # ------------------------------------------------------------- control state
 
     def _set_enabled(self, widget: tk.Misc, enabled: bool) -> None:
@@ -442,8 +482,9 @@ class MainWindow(tk.Tk):
         self.model_selector.set_enabled(idle)
         self._set_enabled(self.start_button, idle and self._has_models)
         self._set_enabled(self.cancel_button, self._state is UiState.PROCESSING)
-        # No real SRT exists in M3; keep this disabled until the M7 pipeline writes one.
-        self._set_enabled(self.open_output_button, False)
+        self._set_enabled(
+            self.open_output_button, idle and self._last_output_path is not None
+        )
 
     # ------------------------------------------------------------- close
 
@@ -473,4 +514,4 @@ class MainWindow(tk.Tk):
             pass
 
 
-__all__ = ["MainWindow"]
+__all__ = ["MainWindow", "open_output_location"]

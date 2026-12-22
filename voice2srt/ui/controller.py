@@ -6,8 +6,9 @@ always called on the UI thread (via :class:`QueuePump` in the real app, or
 directly in tests). A ``AppView`` implementation (Tk main window or a fake in
 tests) receives every high-level UI update.
 
-M3 uses :func:`run_placeholder_processing` for the PROCESSING state; the real
-transcription pipeline replaces it in M7.
+By default the PROCESSING state runs :class:`voice2srt.pipeline.TranscriptionPipeline`
+(the real audio → SRT pipeline); tests may inject ``processing_work`` or a
+pipeline instance to keep flows deterministic.
 """
 
 from __future__ import annotations
@@ -19,7 +20,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol, runtime_checkable
 
-from voice2srt.config import DownloadConfig
+from voice2srt.config import AppConfig, DownloadConfig
 from voice2srt.core.errors import (
     DownloadCancelled,
     ModelDownloadError,
@@ -48,7 +49,7 @@ from voice2srt.models.manager import (
     ReloadResult,
 )
 from voice2srt.paths import is_supported_audio, prepare_output_target
-from voice2srt.ui.placeholder_task import run_placeholder_processing
+from voice2srt.pipeline import TranscriptionPipeline
 from voice2srt.ui.runner import BackgroundRunner, ThreadRunner
 
 _SOURCE_LABELS = {"modelscope": "ModelScope", "huggingface": "Hugging Face"}
@@ -123,6 +124,8 @@ class AppView(Protocol):
 
     def show_info(self, title: str, message: str) -> None: ...
 
+    def show_output_ready(self, path: Path | None) -> None: ...
+
 
 @dataclass
 class _DownloadFlow:
@@ -180,23 +183,32 @@ class AppController:
         download_config: DownloadConfig | None = None,
         processing_work: ProcessingWork | None = None,
         event_queue: "queue.Queue[Any] | None" = None,
+        config: AppConfig | None = None,
+        pipeline: TranscriptionPipeline | None = None,
     ) -> None:
         self.manager = manager
         self.view = view
         self._events: "queue.Queue[Any]" = event_queue if event_queue is not None else queue.Queue()
         self._runner: BackgroundRunner = runner if runner is not None else ThreadRunner()
         self._download_config = download_config if download_config is not None else DownloadConfig()
-        self._processing_work: ProcessingWork = (
-            processing_work
-            if processing_work is not None
-            else lambda job, emit, cancel: run_placeholder_processing(job, emit, cancel)
+        self.config = (
+            config
+            if config is not None
+            else AppConfig(paths=manager.paths, download=self._download_config)
         )
+        self._pipeline: TranscriptionPipeline | None = pipeline
+        if processing_work is None:
+            if self._pipeline is None:
+                self._pipeline = TranscriptionPipeline(manager, self.config)
+            processing_work = self._pipeline.run
+        self._processing_work: ProcessingWork = processing_work
 
         self.state: UiState = UiState.IDLE
         self._flow: _DownloadFlow | None = None
         self._flow_counter = 0
         self._job: JobConfig | None = None
         self._processing_cancel: threading.Event | None = None
+        self._last_output_path: Path | None = None
         self._closed = False
 
         last = manager.last_reload
@@ -206,6 +218,7 @@ class AppController:
             self._refresh_models_view()
         self._set_state(UiState.IDLE)
         self.view.set_status("就绪")
+        self.view.show_output_ready(None)
 
     # ------------------------------------------------------------- properties
 
@@ -228,6 +241,10 @@ class AppController:
     @property
     def current_job(self) -> JobConfig | None:
         return self._job
+
+    @property
+    def last_output_path(self) -> Path | None:
+        return self._last_output_path
 
     # ------------------------------------------------------------- UI callbacks
 
@@ -713,6 +730,11 @@ class AppController:
 
     def _finish_processing_done(self, event: DoneEvent) -> None:
         message = event.message or "处理完成"
+        result = event.result
+        output_path = getattr(result, "output_path", None)
+        if output_path is not None:
+            self._last_output_path = Path(output_path)
+            self.view.show_output_ready(self._last_output_path)
         self._job = None
         self._processing_cancel = None
         self.view.update_progress("done", 1, 1, message)

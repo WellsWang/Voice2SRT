@@ -66,6 +66,7 @@ class FakeView:
         self.infos: list[tuple[str, str]] = []
         self.overwrite_calls: list[Path] = []
         self.overwrite_answer: Any = True
+        self.output_ready: list[Path | None] = []
         self.actions: list[str] = []
 
     @property
@@ -145,6 +146,9 @@ class FakeView:
 
     def show_info(self, title: str, message: str) -> None:
         self.infos.append((title, message))
+
+    def show_output_ready(self, path: Path | None) -> None:
+        self.output_ready.append(path)
 
     # convenience accessors for assertions
     @property

@@ -30,6 +30,10 @@ class DecodeError(Voice2SRTError):
     """FFmpeg failed to decode the audio into PCM."""
 
 
+class NoSpeechError(Voice2SRTError):
+    """No recognizable speech content was produced for the audio."""
+
+
 class ModelNotFoundError(Voice2SRTError):
     """The requested enabled model is not present in the active catalog."""
 
@@ -106,6 +110,7 @@ __all__ = [
     "ModelCatalogError",
     "InvalidAudioError",
     "DecodeError",
+    "NoSpeechError",
     "ModelNotFoundError",
     "ModelDownloadError",
     "InsufficientDiskSpaceError",

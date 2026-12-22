@@ -1,8 +1,8 @@
 # Voice2SRT 设计文档
 
-- 版本：v0.9
+- 版本：v1.0
 - 日期：2026-12-22
-- 状态：M3 模型选择/下载 UI 流程、M4 音频解码/VAD/分块、M5 真实识别/对齐适配器与阶段子进程、M6 停顿/标点/切条/换行已实现；主界面流水线整合与真实 SRT 写出待 M7 实现（T6.7 ITN 待产品确认）
+- 状态：M1–M7 已完成：配置驱动模型管理/下载 UI、音频解码/VAD/分块、Qwen3 ASR/对齐进程隔离子进程、停顿/标点/切条/换行、`TranscriptionPipeline` 真实流水线与主界面/SRT 写出已连通；M8 真实样例验收与调参待开始（T6.7 ITN 待产品确认）
 - 变更记录：
   - v0.1：音频解码、本地识别、采样级时间轴、停顿断句、标点开关、SRT 输出。
   - v0.2：新增“识别模型”下拉菜单、本地模型标识“（本地）”、缺失模型确认下载、下载进度与下载完成后启用流程。
@@ -13,8 +13,9 @@
   - v0.7（M4 实现澄清）：`[vad]` 阈值/平滑/最小时长进入运行时配置；Silero VAD 模型随应用内置在 `resources/vad/silero_vad.onnx`；>60 s 连续语音的“两侧各带 1 秒重叠”明确为切点左块向后延伸 1 s、右块向前延伸 1 s（重叠区共 2 s），对齐单元按时间中点归属唯一分块去重；块切点规则与首尾静音处理见 [M4 实施与验证报告](m4-report.md)。
   - v0.8（M5 实现说明）：`qwen3_asr` / `qwen3_forced_aligner` 适配器通过适配器工厂按名称延迟加载；阶段子进程 `workers/asr_stage.py` 与 `workers/align_stage.py` 通过临时 JSON 交换请求/结果/错误/状态，主进程 `workers/stage_runner.py` 负责启动、取消、退出码/stderr/OOM 转换与指标收集；离线环境变量、显存指标和错误提示集中在 `inference_runtime.py`；对齐校验/恢复细节见 [M5 实施与验证报告](m5-report.md)。
   - v0.9（M6 实现说明）：`text/tokens.py` 扫描受保护区间与词元/标点；`subtitle/pauses.py` 联合 gap 与 VAD 静音占比分类；`text/punctuation.py` 在“规范文本”上重建句读标点并单独按开关过滤，保证开关不改变切条/时间轴；`text/wrapper.py` 以半角单元计算显示宽度并用动态规划在禁则约束下均衡换行；`subtitle/segmenter.py` 先按句边界切句，再按分句边界→最大内部停顿→均衡词元边界拆条并取首尾单元采样点；详见 [M6 实施与验证报告](m6-report.md)。
+  - v1.0（M7 实现说明）：新增 `pipeline.py` 的 `TranscriptionPipeline`，按“解码 → VAD → 分块 → ASR 子进程 → 退出 → 对齐子进程 → 退出 → 停顿/标点/切条/换行 → 原子写出 SRT”执行，加权进度 0–99（`DoneEvent` 后才显示 100）、临时工作目录自动清理；`AppController` 默认处理工作改为真实流水线，写出成功后通过 `AppView.show_output_ready()` 启用“打开输出目录”（Explorer 定位 SRT，失败回退打开其目录）；`create_window()` 启动时清理过期临时工作区。详见 [M7 实施与验证报告](m7-report.md)。
 
-相关文档：[模型选择评估](model-selection.md)、[M0 可行性验证报告](m0-feasibility.md)、[M2 实施与验证报告](m2-report.md)、[M3 实施与验证报告](m3-report.md)、[M4 实施与验证报告](m4-report.md)、[M5 实施与验证报告](m5-report.md)、[M6 实施与验证报告](m6-report.md)
+相关文档：[模型选择评估](model-selection.md)、[M0 可行性验证报告](m0-feasibility.md)、[M2 实施与验证报告](m2-report.md)、[M3 实施与验证报告](m3-report.md)、[M4 实施与验证报告](m4-report.md)、[M5 实施与验证报告](m5-report.md)、[M6 实施与验证报告](m6-report.md)、[M7 实施与验证报告](m7-report.md)
 
 ---
 
@@ -779,6 +780,7 @@ def resolve_output_path(audio_path: Path, output_dir: Path | None) -> Path:
 - 日志：滚动文本框，只追加；后台线程事件驱动，主线程更新。
 - “打开输出目录”：最近一次成功后可用，打开资源管理器并定位到生成的 SRT（或打开其目录）。
 - M3 实现说明：主窗口严格按本布局实现（`ui/main_window.py`、`ui/model_selector.py`、`ui/download_dialog.py`）；“开始生成”在 M3 通过 `AppController` 运行占位处理任务（`ui/placeholder_task.py`，输出阶段/进度事件并支持取消），不产生真实 SRT，因此“打开输出目录”保持禁用；M7 用真实流水线与 SRT 写出替换占位任务后启用该按钮。下载与处理的耗时工作都经 `ui/runner.py` 的后台线程执行，结果只通过 `queue.Queue` + `ui/queue_pump.py`（`root.after`）回到主线程，后台线程不触碰 Tk 控件。
+- M7 实现说明：`AppController` 在未注入自定义 `processing_work` 时默认运行 `TranscriptionPipeline.run()`（`MainWindow`/`create_window()` 传入完整 `AppConfig`）；`pipeline.py` 使用每任务临时工作区（`tempfiles.workspace(config.paths.temp_dir)`），结束（成功/取消/失败）后清理；FFmpeg 解码、VAD、分块、ASR 子进程、对齐子进程、文本处理各阶段前检查取消标志，ASR/对齐子进程取消由 `StageRunner` 终止；旧 SRT 直到最后一步才由 `SrtWriter` 原子替换，因此取消或失败不替换旧文件。加权进度（decode 5 / vad 10 / asr 55 / align 20 / text 7 / write 3）以 `ProgressEvent(stage=阶段名,current=总体百分比,total=100)` 发出（上限 99），`DoneEvent` 后控制器置 100%；VAD 失败降级为仅 gap 并写警告日志；无语音/仅标点/对齐后无单元转 `NoSpeechError`；可选读取速度警告仅记日志。写出成功后 `DoneEvent(result=PipelineResult(output_path, cue_count, ...))` 带回输出路径，`AppController` 记录 `last_output_path` 并调用 `view.show_output_ready(path)`；“打开输出目录”在 `IDLE` 且最近一次成功有路径时可用，Windows 用 `explorer /select,<srt>` 定位文件，失败回退打开其目录；失败/取消保留上一次成功路径。`create_window()` 启动时调用 `purge_stale_workspaces()` 清理过期 `voice2srt-*` 临时目录。`ui/placeholder_task.py` 仅保留作历史/测试替身，默认不再使用。
 
 ### 11.2 界面状态机
 
