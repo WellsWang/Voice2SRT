@@ -11,7 +11,10 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
 
+from voice2srt.core.errors import ModelLoadError
 from voice2srt.core.models import ComponentKind
 
 
@@ -88,4 +91,32 @@ def builtin_adapter_registry() -> AdapterRegistry:
     )
 
 
-__all__ = ["AdapterInfo", "AdapterRegistry", "builtin_adapter_registry"]
+def create_asr_adapter(adapter_name: str, model_dir: Path | str, **kwargs: Any) -> Any:
+    """Create an unloaded local ASR adapter by registry adapter name.
+
+    Imports concrete adapters lazily so catalog validation and UI startup do
+    not pull in torch/transformers.
+    """
+    if adapter_name == "qwen3_asr":
+        from voice2srt.asr.qwen3 import Qwen3AsrAdapter
+
+        return Qwen3AsrAdapter(model_dir, **kwargs)
+    raise ModelLoadError(f"未实现或未知的 ASR 适配器：{adapter_name!r}")
+
+
+def create_aligner_adapter(adapter_name: str, model_dir: Path | str, **kwargs: Any) -> Any:
+    """Create an unloaded local forced-aligner adapter by registry adapter name."""
+    if adapter_name == "qwen3_forced_aligner":
+        from voice2srt.align.qwen3 import Qwen3ForcedAlignerAdapter
+
+        return Qwen3ForcedAlignerAdapter(model_dir, **kwargs)
+    raise ModelLoadError(f"未实现或未知的对齐适配器：{adapter_name!r}")
+
+
+__all__ = [
+    "AdapterInfo",
+    "AdapterRegistry",
+    "builtin_adapter_registry",
+    "create_asr_adapter",
+    "create_aligner_adapter",
+]

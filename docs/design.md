@@ -1,8 +1,8 @@
 # Voice2SRT 设计文档
 
-- 版本：v0.7
+- 版本：v0.8
 - 日期：2026-12-22
-- 状态：M3 模型选择/下载 UI 流程、M4 音频解码/VAD/分块已实现；真实识别与字幕流水线待 M5–M7 实现
+- 状态：M3 模型选择/下载 UI 流程、M4 音频解码/VAD/分块、M5 真实识别/对齐适配器与阶段子进程已实现；主界面流水线整合与字幕生成待 M6–M7 实现
 - 变更记录：
   - v0.1：音频解码、本地识别、采样级时间轴、停顿断句、标点开关、SRT 输出。
   - v0.2：新增“识别模型”下拉菜单、本地模型标识“（本地）”、缺失模型确认下载、下载进度与下载完成后启用流程。
@@ -11,8 +11,9 @@
   - v0.5（M2 实现澄清）：含 `.` 的组件 ID 在 TOML 表头中必须加引号（`[components."qwen3-asr-1.7b"]`），组件 ID 允许 `.` 但不能是 `.`/`..`；顶层未知字段归为致命配置错误；补充 M2 实现结果记录见 [M2 报告](m2-report.md)。
   - v0.6（M3 实现说明）：模型选择/开始触发的下载在后台线程准备大小信息，确认/进度/错误重试统一在一个 `DownloadDialog` 中切换阶段；“开始生成”在 M3 使用占位处理任务验证状态机与取消，真实解码/识别/字幕流水线在 M7 接入，“打开输出目录”在 M7 前保持禁用。详见 [M3 实施与验证报告](m3-report.md)。
   - v0.7（M4 实现澄清）：`[vad]` 阈值/平滑/最小时长进入运行时配置；Silero VAD 模型随应用内置在 `resources/vad/silero_vad.onnx`；>60 s 连续语音的“两侧各带 1 秒重叠”明确为切点左块向后延伸 1 s、右块向前延伸 1 s（重叠区共 2 s），对齐单元按时间中点归属唯一分块去重；块切点规则与首尾静音处理见 [M4 实施与验证报告](m4-report.md)。
+  - v0.8（M5 实现说明）：`qwen3_asr` / `qwen3_forced_aligner` 适配器通过适配器工厂按名称延迟加载；阶段子进程 `workers/asr_stage.py` 与 `workers/align_stage.py` 通过临时 JSON 交换请求/结果/错误/状态，主进程 `workers/stage_runner.py` 负责启动、取消、退出码/stderr/OOM 转换与指标收集；离线环境变量、显存指标和错误提示集中在 `inference_runtime.py`；对齐校验/恢复细节见 [M5 实施与验证报告](m5-report.md)。
 
-相关文档：[模型选择评估](model-selection.md)、[M0 可行性验证报告](m0-feasibility.md)、[M2 实施与验证报告](m2-report.md)、[M3 实施与验证报告](m3-report.md)、[M4 实施与验证报告](m4-report.md)
+相关文档：[模型选择评估](model-selection.md)、[M0 可行性验证报告](m0-feasibility.md)、[M2 实施与验证报告](m2-report.md)、[M3 实施与验证报告](m3-report.md)、[M4 实施与验证报告](m4-report.md)、[M5 实施与验证报告](m5-report.md)
 
 ---
 
@@ -412,6 +413,11 @@ Qwen3-ASR-0.6B
 - 是否允许两个模型同时常驻不作为首版设计前提；若未来在更大显存环境做性能优化，必须实测且不改变默认的进程隔离行为。
 - 默认配置下选择 1.7B 时若发生 CUDA OOM 或显存不足：不崩溃，界面提示“显存不足”，建议改用清单中更轻量的已启用模型（如 `Qwen3-ASR-0.6B`）或 CPU 模式；用户重新选择后再次运行。首版不静默改用其他模型，避免结果与用户选择不一致。
 - 无 NVIDIA GPU 或 CUDA 不可用时：轻量模型（如 0.6B）可在 CPU 运行但明显更慢；1.7B 在 CPU 上不作为默认支持路径，给出警告或建议切换到更轻量的本地模型。
+- M5 实现说明：
+  - 适配器工厂 `create_asr_adapter()` / `create_aligner_adapter()`（`models/adapters.py`）按 `adapter` 名称创建未加载的 `Qwen3AsrAdapter` / `Qwen3ForcedAlignerAdapter`，使用 `ModelManager` 解析出的组件本地目录；模型加载前在 `inference_runtime.apply_offline_environment()` 强制设置 `HF_HUB_OFFLINE=1`、`TRANSFORMERS_OFFLINE=1`、`HF_DATASETS_OFFLINE=1` 等变量；默认设备为 CUDA 可用时 `cuda:0` + `bfloat16`，否则 CPU + `float32`；加载后强制 `generation_config.do_sample = False`。
+  - 阶段子进程通过 `python -m voice2srt.workers.asr_stage` / `align_stage` 启动，请求包含 PCM 路径、分块范围、组件目录与选项；结果与错误写入临时 JSON，状态写入 `--status` JSON 供主进程轮询。主进程 `StageRunner` 在取消时终止/杀死子进程并抛 `ProcessingCancelled`；子进程错误文件按异常类型映射回 `ModelLoadError` / `ModelOutOfMemoryError` / `ModelInferenceError` / `AlignmentError`；无结构化错误时根据退出码与 stderr（含 OOM 特征）转换；失败消息包含“请改用更轻量的本地模型…或 CPU 模式”提示。
+  - 阶段结果 `metrics` 记录 `process.pid`、设备/dtype、加载/推理/总耗时、`max_memory_allocated_mb` / `max_memory_reserved_mb` / `peak_vram_mb`；ASR 子进程退出后才启动对齐子进程，二者 PID 与显存峰值独立（实测 0.6B ASR 1789 MB、1.7B ASR 4481 MB、对齐进程约 1984–1991 MB）。`free_vram_mb_after` 在模型仍驻留时采样，不能作为退出后回收证据，进程隔离以独立 PID 与对齐峰值判断。
+  - M5 阶段仅提供适配器/子进程/对齐校验恢复模块与测试；尚未接入 `TranscriptionPipeline` / `AppController`（M7 替换占位任务）。OOM 到 UI 状态机的路径已用控制器测试验证：`ModelOutOfMemoryError` 消息经 `ErrorEvent` 返回 `IDLE` 并显示切换轻量模型/CPU 提示。
 
 ---
 
@@ -537,6 +543,12 @@ class AlignedUnit:
   2. 仍失败则把分块拆成单句（按原生标点）逐句对齐；
   3. 仍失败则抛出 `AlignmentError`，不生成带错误时间轴的字幕；界面提示失败片段的大致位置并允许重试。
 - 不做“按字数平均分配时间”的静默兜底；宁可报错，也不生成看似成功但不同步的字幕。
+- M5 实现说明（`align/mapping.py`、`align/validation.py`、`align/recovery.py`、`align/qwen3.py`）：
+  - 对齐器令牌按“仅保留 Unicode 字母/数字/撇号”的规则顺序匹配回原文（跳过空白与标点；`ASR-33` 合并令牌可跨连字符），映射为 `char_start/char_end`；秒数用整数四舍五入换为分块内采样点，阶段输出再加分块起点得到全局采样点。
+  - 语言选择：文本含汉字时走 `Chinese`（若识别语言明确为 `Japanese`/`Korean` 则沿用）；纯拉丁文本默认 `English`，但若识别语言给出其他受支持的非中文语言则沿用该语言；其余情况沿用识别语言首项或默认 `Chinese`（`choose_alignment_language()`）。
+  - `validate_alignment()` 逐单元检查时间范围、单调不减、相邻不重叠（允许零时长）、文字与原文字符区间一致，并要求所有非标点字符按序恰好覆盖一次；任何失败抛 `AlignmentValidationError`（附分块序号），不拉伸时间、不平均分配。
+  - `align_with_recovery()` 先校验整体对齐；失败时用首次尝试返回的字符映射把原文按 VAD 语音段（或原生标点句子）分段，切出对应音频子片重新对齐、加回偏移后再次整体校验；VAD 分段优先，失败再按句拆小，仍失败抛带分块序号的 `AlignmentError`。若首次尝试在返回任何单元前即抛异常，则没有可用于分段的字符/时间映射，直接抛带分块序号的 `AlignmentError`。对齐过程中任何 OOM 都会转换为 `ModelOutOfMemoryError` 向上冒泡而不被吞掉。
+  - 对齐阶段未收到语音段（VAD 不可用）时仅跳过 VAD 拆分，仍可尝试按句拆分；空文本/纯标点分块不调用对齐器并返回空单元列表。
 
 ### 8.3 在线扩展接口
 

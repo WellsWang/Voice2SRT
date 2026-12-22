@@ -63,6 +63,10 @@ class ModelOutOfMemoryError(ModelLoadError):
     """Model loading/inference ran out of GPU or system memory."""
 
 
+class ModelInferenceError(Voice2SRTError):
+    """ASR or alignment inference failed for a reason other than OOM."""
+
+
 class AlignmentError(Voice2SRTError):
     """Forced alignment failed validation even after recovery attempts."""
 
@@ -108,6 +112,7 @@ __all__ = [
     "DownloadCancelled",
     "ModelLoadError",
     "ModelOutOfMemoryError",
+    "ModelInferenceError",
     "AlignmentError",
     "ProcessingCancelled",
     "SrtValidationError",

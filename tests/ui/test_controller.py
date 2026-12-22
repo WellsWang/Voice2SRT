@@ -565,6 +565,33 @@ def test_processing_cancel_and_error_restore_idle(tmp_path):
     assert any("模拟处理异常" in text for text in view2.log_texts("ERROR"))
 
 
+def test_oom_error_returns_to_ui_with_lightweight_model_hint(tmp_path):
+    from voice2srt.core.errors import ModelOutOfMemoryError
+    from voice2srt.inference_runtime import oom_message
+
+    def oom_work(job, emit, cancel):
+        raise ModelOutOfMemoryError(oom_message("语音识别", "qwen3-asr-1.7b"))
+
+    _paths, _fake, _manager, runner, view, controller = setup_local_06(
+        tmp_path, processing_work=oom_work
+    )
+    audio = make_audio(tmp_path)
+    assert controller.request_start(audio, None, True) is True
+    runner.run_all()
+    pump_events(controller)
+
+    assert controller.state is UiState.IDLE
+    assert view.state is UiState.IDLE
+    assert view.errors[-1][0] == "处理失败"
+    message = view.errors[-1][1]
+    assert "显存不足" in message
+    assert "改用更轻量的本地模型" in message
+    assert "CPU 模式" in message
+    assert "qwen3-asr-1.7b" in message
+    assert view.statuses[-1] == "处理失败"
+    assert any("显存不足" in text for text in view.log_texts("ERROR"))
+
+
 def test_flow_b_cancel_confirmation_never_starts_processing(tmp_path):
     started: list[JobConfig] = []
 
