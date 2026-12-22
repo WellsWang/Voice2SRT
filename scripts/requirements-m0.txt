@@ -1,0 +1,11 @@
+# M0 direct dependencies (Windows, Python 3.12, NVIDIA CUDA 12.8 wheels).
+# Torch is installed first from the PyTorch cu128 index by scripts/setup_m0_env.ps1.
+qwen-asr==0.0.6
+transformers==4.57.6
+accelerate==1.12.0
+modelscope==1.40.3
+hf-xet==1.8.2
+onnxruntime==1.32.0
+imageio-ffmpeg==0.8.2
+pytest==9.2.0
+psutil==7.2.2

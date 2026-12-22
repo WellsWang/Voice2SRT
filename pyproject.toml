@@ -1,0 +1,42 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "voice2srt"
+version = "0.1.0.dev0"
+description = "Local speech-to-SRT desktop application (Tkinter + local ASR models)"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "numpy>=2.0",
+    "qwen-asr==0.0.6",
+    "transformers==4.57.6",
+    "accelerate==1.12.0",
+    "modelscope==1.40.3",
+    "hf-xet==1.8.2",
+    "onnxruntime==1.32.0",
+    "imageio-ffmpeg==0.8.2",
+    "psutil==7.2.2",
+]
+
+[project.optional-dependencies]
+dev = ["pytest==9.2.0"]
+
+[tool.setuptools.packages.find]
+include = ["voice2srt*"]
+
+[tool.setuptools.package-data]
+voice2srt = ["py.typed"]
+
+[tool.pytest.ini_options]
+minversion = "8.0"
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-ra --strict-markers"
+markers = [
+    "unit: fast pure-Python tests with no GPU, model weights or network",
+    "fixture: deterministic tests using fakes/fixtures only",
+    "gpu: tests that require an NVIDIA GPU and downloaded local models",
+    "slow: slow tests (real model downloads, long fixtures, packaging smoke)",
+]

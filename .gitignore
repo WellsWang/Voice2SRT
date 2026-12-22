@@ -1,0 +1,31 @@
+# Python / tooling
+__pycache__/
+*.py[cod]
+.venv*/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+*.egg-info/
+build/
+dist/
+
+# IDE / OS
+.idea/
+.vscode/
+Thumbs.db
+.DS_Store
+
+# Local models, M0 artifacts and local sample media (large binaries stay out of Git)
+/models/
+/m0_models/
+/artifacts/
+/samples/
+*.part
+*.log
+
+# Generated subtitle/audio outputs
+/*.srt
+/out/
