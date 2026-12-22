@@ -2,13 +2,14 @@
 
 本地语音转 SRT 字幕的 Windows 桌面应用（Tkinter UI，本地中文/英文/数字语音识别，未来可扩展在线模型）。
 
-> 当前进度：**M0 已完成（附条件），M1–M7 已完成，M8 待开始（T6.7 ITN 待产品确认）**。应用已完成模型选择/本地标识/确认下载与进度、FFmpeg 解码、内置 Silero VAD、分块规划、本地 Qwen3-ASR/Qwen3-ForcedAligner 进程隔离子进程、停顿分类/文本保护/标点重建与开关/字幕条切分/中英文换行，以及 `TranscriptionPipeline` 真实流水线与 SRT 原子写出；“打开输出目录”在写出成功后可用。真实样例完整验收、阈值校准与数字策略确认在 M8 进行。见 [开发计划](docs/development-plan.md)。
+> 当前进度：**M0 已完成（附条件），M1–M8 已完成，M9 打包交付（P1）未实施**。应用已完成模型选择/本地标识/确认下载与进度、FFmpeg 解码、内置 Silero VAD、分块规划、本地 Qwen3-ASR/Qwen3-ForcedAligner 进程隔离子进程、停顿分类/文本保护/标点重建与开关/字幕条切分/中英文换行，以及 `TranscriptionPipeline` 真实流水线与 SRT 原子写出；“打开输出目录”在写出成功后可用。M8 已完成完整 `samples/sample.mp3` 双模型验收（0.6B 104.07 s/188 条、1.7B 108.19 s/189 条，均无 OOM）、27 条自建夹具测试与停调/版式阈值复核、离线复测及 FR-01–FR-10 验收矩阵回填；数字策略按验收决定接受模型原生形式（中文数字豁免，不启用 T6.7 ITN）；人工听测/人工逐词时间标注/真实鼠标与 Explorer 交互为待人工签字项。见 [开发计划](docs/development-plan.md)、[M8 实施与验证报告](docs/m8-report.md) 与 [验收记录](docs/acceptance.md)。
 
 ## 文档
 
-- [设计文档](docs/design.md)（v1.0）
-- [模型选择评估](docs/model-selection.md)（v0.4）
-- [开发计划](docs/development-plan.md)（v1.8）
+- [设计文档](docs/design.md)（v1.1）
+- [模型选择评估](docs/model-selection.md)（v0.5）
+- [开发计划](docs/development-plan.md)（v1.9）
+- [验收记录（FR-01–FR-10）](docs/acceptance.md)（v1.0）
 - [M0 可行性验证报告](docs/m0-feasibility.md)
 - [M2 实施与验证报告](docs/m2-report.md)
 - [M3 实施与验证报告](docs/m3-report.md)
@@ -16,6 +17,7 @@
 - [M5 实施与验证报告](docs/m5-report.md)
 - [M6 实施与验证报告](docs/m6-report.md)
 - [M7 实施与验证报告](docs/m7-report.md)
+- [M8 实施与验证报告](docs/m8-report.md)（v1.0）
 
 ## 启动应用
 
@@ -23,7 +25,7 @@
 .\.venv312\Scripts\python.exe main.py
 ```
 
-当前界面可完成真实转写：选择 MP3/WAV 音频与输出目录、切换本地/未下载模型（打开下拉自动热重载 `models.toml`）、确认并下载缺失模型（显示进度、可取消/重试）、点击“开始生成”运行真实流水线（解码 → VAD → 分块 → 识别子进程 → 对齐子进程 → 断句/标点/排版 → 原子写出 SRT），支持取消、进度/状态/日志，成功后“打开输出目录”可定位生成的 SRT。当前数字策略保留模型输出的中文数字（待 M8 确认 ITN 或豁免）。
+当前界面可完成真实转写：选择 MP3/WAV 音频与输出目录、切换本地/未下载模型（打开下拉自动热重载 `models.toml`）、确认并下载缺失模型（显示进度、可取消/重试）、点击“开始生成”运行真实流水线（解码 → VAD → 分块 → 识别子进程 → 对齐子进程 → 断句/标点/排版 → 原子写出 SRT），支持取消、进度/状态/日志，成功后“打开输出目录”可定位生成的 SRT。首版数字策略接受模型原生数字形式（中文数字豁免，不启用 T6.7 ITN；受保护数字/缩写格式不被破坏）；如产品后续要求全部阿拉伯数字，再实现带字符映射的 ITN 并重新验收。
 
 ## 开发环境
 
@@ -41,6 +43,16 @@
 
 ```powershell
 .\.venv312\Scripts\python.exe -m pytest tests/gpu -m gpu -q -s
+```
+
+- M8 验收脚本（需本机真实模型权重与 27 条夹具；夹具生成 `scripts/generate_m8_fixtures.py`，详细数据见 [M8 报告](docs/m8-report.md)）：
+
+```powershell
+.\.venv312\Scripts\python.exe scripts\generate_m8_fixtures.py
+.\.venv312\Scripts\python.exe -X utf8 scripts\run_m8_acceptance.py --mode fixtures --model 06b
+.\.venv312\Scripts\python.exe -X utf8 scripts\run_m8_acceptance.py --mode fixtures --model 17b
+.\.venv312\Scripts\python.exe -X utf8 scripts\run_m8_acceptance.py --mode full --model 06b
+.\.venv312\Scripts\python.exe -X utf8 scripts\run_m8_acceptance.py --mode full --model 17b
 ```
 
 - 可选安装为可编辑包（不重复解析依赖）：
@@ -69,8 +81,8 @@ voice2srt/          应用包
   subtitle/         采样级时间换算、停顿分类、字幕条切分、字幕条校验与 SRT 写出
 tests/              单元测试（unit / fixture / gpu / slow 标记；tests/adapters、tests/audio、tests/text、tests/gpu）
 resources/          默认模型清单模板 models.default.toml 与内置 VAD 模型 resources/vad/
-docs/               设计、模型评估、开发计划、M0/M2/M3/M4/M5/M6/M7 报告
-scripts/            M0 环境脚本、冒烟脚本、M2 ModelScope 真实下载验证脚本
+docs/               设计、模型评估、开发计划、验收记录、M0/M2/M3/M4/M5/M6/M7/M8 报告
+scripts/            M0 环境脚本、冒烟脚本、M2 ModelScope 真实下载验证脚本、M8 夹具生成与验收脚本
 ```
 
 > `samples/` 中的大体积音频仅保留在本地，不纳入 Git；`artifacts/`、`.venv312/` 同样被忽略。

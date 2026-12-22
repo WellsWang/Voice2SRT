@@ -1,8 +1,8 @@
 # Voice2SRT 设计文档
 
-- 版本：v1.0
+- 版本：v1.1
 - 日期：2026-12-22
-- 状态：M1–M7 已完成：配置驱动模型管理/下载 UI、音频解码/VAD/分块、Qwen3 ASR/对齐进程隔离子进程、停顿/标点/切条/换行、`TranscriptionPipeline` 真实流水线与主界面/SRT 写出已连通；M8 真实样例验收与调参待开始（T6.7 ITN 待产品确认）
+- 状态：M1–M8 已完成：M8 完整 `sample.mp3` 1.7B/0.6B 实测、27 条自建夹具验证、阈值复核与验收矩阵回填完成；T6.7 ITN 按验收决定豁免（接受模型原生数字形式）；M9 打包交付（P1）未实施
 - 变更记录：
   - v0.1：音频解码、本地识别、采样级时间轴、停顿断句、标点开关、SRT 输出。
   - v0.2：新增“识别模型”下拉菜单、本地模型标识“（本地）”、缺失模型确认下载、下载进度与下载完成后启用流程。
@@ -14,8 +14,9 @@
   - v0.8（M5 实现说明）：`qwen3_asr` / `qwen3_forced_aligner` 适配器通过适配器工厂按名称延迟加载；阶段子进程 `workers/asr_stage.py` 与 `workers/align_stage.py` 通过临时 JSON 交换请求/结果/错误/状态，主进程 `workers/stage_runner.py` 负责启动、取消、退出码/stderr/OOM 转换与指标收集；离线环境变量、显存指标和错误提示集中在 `inference_runtime.py`；对齐校验/恢复细节见 [M5 实施与验证报告](m5-report.md)。
   - v0.9（M6 实现说明）：`text/tokens.py` 扫描受保护区间与词元/标点；`subtitle/pauses.py` 联合 gap 与 VAD 静音占比分类；`text/punctuation.py` 在“规范文本”上重建句读标点并单独按开关过滤，保证开关不改变切条/时间轴；`text/wrapper.py` 以半角单元计算显示宽度并用动态规划在禁则约束下均衡换行；`subtitle/segmenter.py` 先按句边界切句，再按分句边界→最大内部停顿→均衡词元边界拆条并取首尾单元采样点；详见 [M6 实施与验证报告](m6-report.md)。
   - v1.0（M7 实现说明）：新增 `pipeline.py` 的 `TranscriptionPipeline`，按“解码 → VAD → 分块 → ASR 子进程 → 退出 → 对齐子进程 → 退出 → 停顿/标点/切条/换行 → 原子写出 SRT”执行，加权进度 0–99（`DoneEvent` 后才显示 100）、临时工作目录自动清理；`AppController` 默认处理工作改为真实流水线，写出成功后通过 `AppView.show_output_ready()` 启用“打开输出目录”（Explorer 定位 SRT，失败回退打开其目录）；`create_window()` 启动时清理过期临时工作区。详见 [M7 实施与验证报告](m7-report.md)。
+  - v1.1（M8 验收澄清）：完整 `sample.mp3` 1.7B/0.6B 实测与 27 条夹具验证后，默认阈值/版式配置保持不变（`PauseConfig 0.65/0.25/0.50`、`LayoutConfig 6 s/2 行/16/42`）；`text/punctuation.py` 增加 `split_word_token()` 处理对齐器跨标点合并词元（如 `devpty，SSH`），保持单元时间与边界不变、仅拆分显示 token 供标点开关过滤与换行，修复重复/超宽缺陷；验收决定首版接受模型原生数字形式（中文数字豁免，T6.7 ITN 不启用）；1.7B 保持默认（完整样例无 OOM），Fun-ASR POC 未触发。详见 [M8 实施与验证报告](m8-report.md) 与 [验收记录](acceptance.md)。
 
-相关文档：[模型选择评估](model-selection.md)、[M0 可行性验证报告](m0-feasibility.md)、[M2 实施与验证报告](m2-report.md)、[M3 实施与验证报告](m3-report.md)、[M4 实施与验证报告](m4-report.md)、[M5 实施与验证报告](m5-report.md)、[M6 实施与验证报告](m6-report.md)、[M7 实施与验证报告](m7-report.md)
+相关文档：[模型选择评估](model-selection.md)、[M0 可行性验证报告](m0-feasibility.md)、[M2 实施与验证报告](m2-report.md)、[M3 实施与验证报告](m3-report.md)、[M4 实施与验证报告](m4-report.md)、[M5 实施与验证报告](m5-report.md)、[M6 实施与验证报告](m6-report.md)、[M7 实施与验证报告](m7-report.md)、[M8 实施与验证报告](m8-report.md)、[验收记录](acceptance.md)
 
 ---
 
@@ -547,6 +548,7 @@ class AlignedUnit:
 - 不做“按字数平均分配时间”的静默兜底；宁可报错，也不生成看似成功但不同步的字幕。
 - M6 实现说明（`subtitle/pauses.py`）：`classify_pauses(units, text, vad, config=PauseConfig, protected_spans=...)` 对每对相邻单元（含跨分块边界）计算 `gap_samples` 并调用 `VadResult.silence_ratio()`；阈值严格按上表（`gap >= 0.65s` 且静音占比 `>= 0.50` → `SENTENCE`；`0.25s <= gap < 0.65s` 且占比 `>= 0.50` → `CLAUSE`；否则 `NONE`）。边界落在受保护区间内部（`span.start < boundary_char < span.end`）强制 `NONE`。VAD 不可用（`None` 或 `available=False`）时记录日志“VAD 不可用，按时间间隙断句”，退化为仅按 gap 阈值分类（≥0.65s 句边界、≥0.25s 分句边界）。`PauseBoundary` 保留 gap、静音占比、保护标记与原因，`PauseAnalysis.categories` 供标点与切条使用。
 - M6 实现说明（`text/tokens.py`、`text/punctuation.py`）：`find_protected_spans()` 识别小数/百分比、版本、千分位、时间/比例、日期、电话、型号（`A100`/`5G`/`ASR-33`）与可配置英文缩写列表（`DEFAULT_ABBREVIATIONS`，可传入自定义列表）；`scan_text(text, units)` 生成与原文逐字符对应的词元（对齐单元一词元，保留原文切片如 `ASR-33`/`3.14`）、标点词元（句读逗号/句号、终止标点、省略号整体、开/闭引号括号、其他）、空白与受保护字面量，并保证拼接等于原文。`rebuild_punctuation(scanned, pauses, keep_comma_period=...)` 在边界簇中先移除原生句读逗号/句号、保留问号/感叹号/省略号/其他标点与保护符号；`SENTENCE` 无终止标点时补 `。`/`.`，`CLAUSE` 无其他标点时补 `，`/`,`，`NONE` 只移除不新增；追加标点按句内是否含汉字选择中文（闭引号/括号前）或英文（闭引号外、后接单空格）风格；句末后缀中若有原生句读则保留/重建句末句号。`PunctuatedTranscript.tokens` 保存规范文本（含重建句读逗号/句号），`.text` 按 `keep_comma_period` 仅隐藏句读逗号/句号及为英文标点补的辅助空格；受保护符号、问号、感叹号、引号、顿号、冒号、分号等两种模式均保留。
+- M8 补充说明：若对齐器令牌跨未保护标点（例如原文 `devpty，SSH` 被合并为令牌 `devptySSH`），`split_word_token()` 会保持该对齐单元的采样时间与相邻边界不变，仅把显示 token 拆为 `devpty` + `，` + `SSH`（受保护片段如 `3.14`/`ASR-33` 保持完整），使句读开关能正确过滤内部逗号/句号并允许在其后换行；`segmenter` 按 token 与行 span 的重叠区间取可见文本，避免跨行 token 重复。该修复由 M8 1.7B 完整样例验收发现并回归。
 - M6 实现说明（`text/wrapper.py`、`subtitle/segmenter.py`）：显示宽度按半角单元计（CJK/全角/歧义宽字符 2，ASCII 1，组合符 0）；含宽字符的行上限 `cjk_line_width * 2`（默认 32 单元 = 16 全角），纯拉丁行上限 `latin_line_width`（默认 42）。`wrap_text()` 在空格、标点后与汉字之间寻找候选断点，禁止拆英文单词/数字/受保护区间，禁止行首标点与行尾开括号，用动态规划在行数上限内最小化非优先断点与行宽偏差；无法在 `max_lines` 内放入时返回 `fits=False`、空行。`segment_cues()` 先在 `SENTENCE` 或原生终止标点处切句且不跨句合并；句子超 6 s 或超行数/行宽时按“分句边界（优先两侧可容纳且最均衡）→ 内部最大停顿词元边界→最均衡词元边界”递归拆条；每条时间严格取首尾对齐单元采样点，毫秒换算后经 `fit_cue_durations` 仅修复零时长条；行宽/禁则基于规范文本计算并在最后按开关过滤标点，因此开关前后条数与起止时间完全一致。阅读速度超阈值仅记日志与 `reading_speed_warnings`，不调整时间。若单个不可拆词元自身超过时长/行宽限制，保留该词元单条/单行输出（不拆词、不截断、不平均时间）。完整验证记录见 [M6 实施与验证报告](m6-report.md)。
 - M5 实现说明（`align/mapping.py`、`align/validation.py`、`align/recovery.py`、`align/qwen3.py`）：
   - 对齐器令牌按“仅保留 Unicode 字母/数字/撇号”的规则顺序匹配回原文（跳过空白与标点；`ASR-33` 合并令牌可跨连字符），映射为 `char_start/char_end`；秒数用整数四舍五入换为分块内采样点，阶段输出再加分块起点得到全局采样点。

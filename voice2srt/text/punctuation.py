@@ -19,12 +19,18 @@ from dataclasses import dataclass
 from voice2srt.core.models import AlignedUnit
 from voice2srt.subtitle.pauses import PauseAnalysis, PauseCategory
 from voice2srt.text.tokens import (
+    ProtectedSpan,
     PunctuationKind,
     ScannedText,
     TextToken,
     TokenKind,
+    classify_punctuation_char,
     contains_han,
 )
+
+
+def _is_kept_char(ch: str) -> bool:
+    return ch.isalnum() or ch == "'"
 
 _CLAUSE_MARKER_CHARS = frozenset("；;：:、")
 
@@ -41,6 +47,8 @@ class RenderedToken:
     start_sample: int | None = None
     end_sample: int | None = None
     auxiliary: bool = False
+    char_start: int | None = None
+    char_end: int | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.kind, TokenKind):
@@ -112,13 +120,14 @@ class PunctuatedTranscript:
     boundaries: tuple[BoundaryRender, ...]
     units: tuple[AlignedUnit, ...]
     keep_comma_period: bool
+    protected_spans: tuple[ProtectedSpan, ...] = ()
 
     @property
     def tokens(self) -> tuple[RenderedToken, ...]:
         result: list[RenderedToken] = list(self.prefix_tokens)
         count = len(self.word_tokens)
         for index in range(count):
-            result.append(self.word_tokens[index])
+            result.extend(split_word_token(self.word_tokens[index], self.protected_spans))
             if index < len(self.boundaries):
                 result.extend(self.boundaries[index].tokens)
         return tuple(result)
@@ -145,7 +154,140 @@ def _render_token(token: TextToken) -> RenderedToken:
         unit_index=token.unit_index,
         start_sample=token.start_sample,
         end_sample=token.end_sample,
+        char_start=token.char_start,
+        char_end=token.char_end,
     )
+
+
+def split_word_token(
+    token: RenderedToken,
+    protected_spans: Sequence[ProtectedSpan],
+) -> tuple[RenderedToken, ...]:
+    """Split a raw unit slice at internal punctuation while keeping its timing.
+
+    Qwen's aligner tokenizer can merge latin words across punctuation (e.g.
+    ``devptySSH`` spanning raw ``devpty，SSH``). The aligned unit stays one
+    timing unit for segmentation/pause boundaries, but its display tokens are
+    split so clause comma/period tokens inside the raw slice are filtered by
+    ``keep_comma_period`` and line wrapping can break at them. Protected
+    internal symbols (``3.14``, ``ASR-33``, ``Mr.``) are kept whole.
+    """
+    text = token.text
+    if not text or token.char_start is None:
+        return (token,)
+    base_start = int(token.char_start)
+    base_end = base_start + len(text)
+    overlapping = [
+        span for span in protected_spans if span.end > base_start and span.start < base_end
+    ]
+    # Fast path: no protected overlap and no unprotected internal punctuation.
+    if not overlapping and all(_is_kept_char(ch) for ch in text):
+        return (token,)
+
+    pieces: list[RenderedToken] = []
+    buffer: list[str] = []
+    buffer_start = 0
+
+    def flush(end_position: int) -> None:
+        if not buffer:
+            return
+        piece_text = "".join(buffer)
+        pieces.append(
+            RenderedToken(
+                kind=token.kind,
+                text=piece_text,
+                protected=token.protected,
+                unit_index=token.unit_index,
+                start_sample=token.start_sample,
+                end_sample=token.end_sample,
+                char_start=buffer_start,
+                char_end=end_position,
+            )
+        )
+        buffer.clear()
+
+    position = 0
+    length = len(text)
+    while position < length:
+        global_position = base_start + position
+        span = next(
+            (item for item in overlapping if item.start <= global_position < item.end),
+            None,
+        )
+        if span is not None:
+            flush(global_position)
+            end_global = min(span.end, base_end)
+            piece_text = text[position : end_global - base_start]
+            pieces.append(
+                RenderedToken(
+                    kind=TokenKind.WORD,
+                    text=piece_text,
+                    protected=True,
+                    unit_index=token.unit_index,
+                    start_sample=token.start_sample,
+                    end_sample=token.end_sample,
+                    char_start=global_position,
+                    char_end=end_global,
+                )
+            )
+            position = end_global - base_start
+            continue
+        ch = text[position]
+        if ch == "." and text.startswith("...", position):
+            flush(global_position)
+            end = position
+            while end < length and text[end] == ".":
+                end += 1
+            pieces.append(
+                RenderedToken(
+                    kind=TokenKind.PUNCT,
+                    text=text[position:end],
+                    punct_kind=PunctuationKind.ELLIPSIS,
+                    char_start=global_position,
+                    char_end=base_start + end,
+                )
+            )
+            position = end
+            continue
+        if ch in "…⋯":
+            flush(global_position)
+            end = position
+            while end < length and text[end] in "…⋯":
+                end += 1
+            pieces.append(
+                RenderedToken(
+                    kind=TokenKind.PUNCT,
+                    text=text[position:end],
+                    punct_kind=PunctuationKind.ELLIPSIS,
+                    char_start=global_position,
+                    char_end=base_start + end,
+                )
+            )
+            position = end
+            continue
+        if not _is_kept_char(ch):
+            flush(global_position)
+            previous_char = text[position - 1] if position > 0 else ""
+            punct_kind = classify_punctuation_char(ch, previous_char=previous_char)
+            pieces.append(
+                RenderedToken(
+                    kind=TokenKind.PUNCT,
+                    text=ch,
+                    punct_kind=punct_kind,
+                    char_start=global_position,
+                    char_end=global_position + 1,
+                )
+            )
+            position += 1
+            continue
+        if not buffer:
+            buffer_start = global_position
+        buffer.append(ch)
+        position += 1
+    flush(base_start + position)
+    if len(pieces) == 1 and pieces[0].kind == token.kind and pieces[0].text == token.text:
+        return (token,)
+    return tuple(pieces)
 
 
 def _collapse_spaces(tokens: Sequence[RenderedToken]) -> list[RenderedToken]:
@@ -534,6 +676,7 @@ def rebuild_punctuation(
         boundaries=tuple(boundaries),
         units=scanned.units,
         keep_comma_period=bool(keep_comma_period),
+        protected_spans=scanned.protected_spans,
     )
 
 
@@ -552,4 +695,5 @@ __all__ = [
     "RenderedToken",
     "filter_punctuation",
     "rebuild_punctuation",
+    "split_word_token",
 ]

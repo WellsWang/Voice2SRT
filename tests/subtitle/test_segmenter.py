@@ -414,6 +414,55 @@ def test_zero_duration_units_get_minimal_fit_without_averaging():
     validate_cues(result.cues, samples_to_ms(16000))
 
 
+def test_aligned_unit_spanning_internal_comma_is_filtered_and_wrapped_without_duplication():
+    # Qwen aligner can merge latin tokens across punctuation: raw slice
+    # "devpty，SSH" becomes one timed unit "devptySSH". Display tokens must
+    # still split at the comma for filtering/wrapping, without duplicating it.
+    from voice2srt.core.models import AlignedUnit
+    from voice2srt.subtitle.pauses import PauseAnalysis
+
+    text = "看devpty，SSH很常见"
+    units = [
+        AlignedUnit("看", 0, 1, 0, 1000),
+        AlignedUnit("devptySSH", 1, 11, 1000, 3000),
+        AlignedUnit("很", 11, 12, 3000, 4000),
+        AlignedUnit("常", 12, 13, 4000, 5000),
+        AlignedUnit("见", 13, 14, 5000, 6000),
+    ]
+    scanned = scan_text(text, units)
+    categories = ["none"] * 4
+    transcript_t = rebuild_punctuation(scanned, pauses_for(categories), keep_comma_period=True)
+    transcript_f = rebuild_punctuation(scanned, pauses_for(categories), keep_comma_period=False)
+    layout = LayoutConfig(cjk_line_width=8, latin_line_width=16)
+    result_t = segment_cues(transcript_t, layout, total_samples=6000)
+    result_f = segment_cues(transcript_f, layout, total_samples=6000)
+
+    assert transcript_t.canonical_text == text
+    assert transcript_t.text == "看devpty，SSH很常见"
+    assert transcript_f.text == "看devptySSH很常见"
+    # Canonical tokens expose the internal comma as a filterable punctuation token.
+    assert any(t.punct_kind is not None and t.text == "，" for t in transcript_t.tokens)
+
+    assert len(result_t.cues) == len(result_f.cues) == 1
+    assert result_t.cues[0].start_ms == result_f.cues[0].start_ms
+    assert result_t.cues[0].end_ms == result_f.cues[0].end_ms
+    assert result_t.spans[0].start_sample == 0
+    assert result_t.spans[0].end_sample == 6000
+    assert len(result_t.spans[0].lines) == 2
+    assert len(result_f.spans[0].lines) == 2
+    # No token duplication: concatenating visible lines gives the full text.
+    assert "".join(result_t.spans[0].lines) == "看devpty，SSH很常见"
+    assert "".join(result_f.spans[0].lines) == "看devptySSH很常见"
+    assert "，" not in result_f.spans[0].text
+    assert result_t.spans[0].text.count("devpty") == 1
+    assert result_f.spans[0].text.count("devpty") == 1
+    for span in (result_t.spans[0], result_f.spans[0]):
+        for line in span.lines:
+            assert display_width(line) <= 16
+            assert line[0] not in LINE_START_FORBIDDEN
+            assert line[-1] not in LINE_END_FORBIDDEN
+
+
 def test_empty_transcript_returns_empty_result():
     from voice2srt.subtitle.segmenter import segment_cues
     from voice2srt.text.punctuation import PunctuatedTranscript

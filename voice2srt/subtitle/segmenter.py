@@ -25,7 +25,11 @@ from voice2srt.subtitle.srt import (
     fit_cue_durations,
     samples_to_ms,
 )
-from voice2srt.text.punctuation import PunctuatedTranscript, RenderedToken
+from voice2srt.text.punctuation import (
+    PunctuatedTranscript,
+    RenderedToken,
+    split_word_token,
+)
 from voice2srt.text.tokens import PunctuationKind, TokenKind, contains_han
 from voice2srt.text.wrapper import WrapResult, display_width, wrap_text
 
@@ -100,8 +104,13 @@ def _visible_line_from_tokens(
         position = token_end
         if token_end <= start or token_start >= end:
             continue
-        if token.visible_when(keep_comma_period):
-            parts.append(token.text)
+        if not token.visible_when(keep_comma_period):
+            continue
+        overlap_start = max(token_start, start)
+        overlap_end = min(token_end, end)
+        if overlap_end <= overlap_start:
+            continue
+        parts.append(token.text[overlap_start - token_start : overlap_end - token_start])
     return "".join(parts).strip()
 
 
@@ -158,7 +167,7 @@ def segment_cues(
         else:
             tokens.extend(split_tokens[a - 1][1])
         for index in range(a, b + 1):
-            tokens.append(words[index])
+            tokens.extend(split_word_token(words[index], transcript.protected_spans))
             if index < b:
                 tokens.extend(boundaries[index].tokens)
             elif index == count - 1:
