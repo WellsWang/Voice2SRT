@@ -22,6 +22,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest==9.2.0"]
+packaging = ["pyinstaller==6.22.3"]
 
 [tool.setuptools.packages.find]
 include = ["voice2srt*"]

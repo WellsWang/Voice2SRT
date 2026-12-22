@@ -2,15 +2,16 @@
 
 本地语音转 SRT 字幕的 Windows 桌面应用（Tkinter UI，本地中文/英文/数字语音识别，未来可扩展在线模型）。
 
-> 当前进度：**M0 已完成（附条件），M1–M8 已完成，UAT 反馈 3 项修复 + 单行字幕修复已完成，M9 打包交付（P1）未实施**。应用已完成模型选择/本地标识/确认下载与进度、FFmpeg 解码、内置 Silero VAD、分块规划、本地 Qwen3-ASR/Qwen3-ForcedAligner 进程隔离子进程、停顿分类/文本保护/标点重建与开关/按停顿标点逐条断句/单行字幕输出，以及 `TranscriptionPipeline` 真实流水线与 SRT 原子写出；“打开输出目录”在写出成功后可用。UAT 修复覆盖：中文之间多余空格清理、逗号/顿号/句号/问号等停顿标点逐条成字幕、英文后中文数字转阿拉伯数字（`Freedom一百 → Freedom 100`、`ADM三A → ADM3A`）、每条字幕默认单行无换行（不再把“技术”等词在字间断开）；复测 `pytest -m "not gpu"` **569 passed**，完整 `sample.mp3` 0.6B 93.33 s/331 条、1.7B 108.81 s/323 条，0 重叠/全部单行无换行/0 条内停顿标点。独立中文数字 ITN 仍按验收豁免；人工听测/人工逐词时间标注/真实鼠标与 Explorer 交互为待人工签字项。见 [开发计划](docs/development-plan.md)、[M8 实施与验证报告](docs/m8-report.md)、[UAT 修复记录](docs/uat-fixes.md) 与 [验收记录](docs/acceptance.md)。
+> 当前进度：**M0–M9 全部完成（M0 附条件；M9 目录式打包与交付已完成）**。应用已完成模型选择/本地标识/确认下载与进度、FFmpeg 解码、内置 Silero VAD、分块规划、本地 Qwen3-ASR/Qwen3-ForcedAligner 进程隔离子进程、停顿分类/文本保护/标点重建与开关/按停顿标点逐条断句/单行字幕输出，以及 `TranscriptionPipeline` 真实流水线与 SRT 原子写出；“打开输出目录”在写出成功后可用。UAT 修复覆盖：中文之间多余空格清理、逗号/顿号/句号/问号等停顿标点逐条成字幕、英文后中文数字转阿拉伯数字（`Freedom一百 → Freedom 100`、`ADM三A → ADM3A`）、每条字幕默认单行无换行（不再把“技术”等词在字间断开）。M9 已生成 PyInstaller onedir 包 `dist\Voice2SRT\Voice2SRT.exe`（约 4.95 GiB，内置 Python/CUDA/PyTorch/FFmpeg/Silero VAD），真实 1.7B 模型 30 秒音频冒烟成功；干净用户目录首次启动生成 `models.toml`，安装目录零写入。`pytest -m "not gpu"` **575 passed, 1 deselected**。独立中文数字 ITN 仍按验收豁免；人工听测/人工逐词时间标注/真实鼠标与 Explorer 交互为待人工签字项。见 [开发计划](docs/development-plan.md)、[M8 实施与验证报告](docs/m8-report.md)、[UAT 修复记录](docs/uat-fixes.md)、[M9 打包与交付报告](docs/m9-report.md) 与 [验收记录](docs/acceptance.md)。
 
 ## 文档
 
-- [设计文档](docs/design.md)（v1.3）
+- [设计文档](docs/design.md)（v1.4）
 - [模型选择评估](docs/model-selection.md)（v0.5）
-- [开发计划](docs/development-plan.md)（v1.9）
-- [验收记录（FR-01–FR-10）](docs/acceptance.md)（v1.2）
+- [开发计划](docs/development-plan.md)（v2.0）
+- [验收记录（FR-01–FR-10）](docs/acceptance.md)（v1.3）
 - [UAT 修复记录](docs/uat-fixes.md)（v1.1）
+- [M9 打包与交付报告](docs/m9-report.md)（v1.0）
 - [M0 可行性验证报告](docs/m0-feasibility.md)
 - [M2 实施与验证报告](docs/m2-report.md)
 - [M3 实施与验证报告](docs/m3-report.md)
@@ -21,6 +22,28 @@
 - [M8 实施与验证报告](docs/m8-report.md)（v1.0）
 
 ## 启动应用
+
+### 方式一：打包版（无需 Python 环境）
+
+```powershell
+.\dist\Voice2SRT\Voice2SRT.exe
+```
+
+- 整个 `dist\Voice2SRT` 文件夹需保持完整（`Voice2SRT.exe` 与 `_internal` 同级），体积约 4.95 GiB（含 PyTorch CUDA 运行库），首次启动约 2 秒。
+- 打包版不包含模型权重和用户配置：首次启动自动生成 `%APPDATA%\Voice2SRT\models.toml`；模型在 `%LOCALAPPDATA%\Voice2SRT\models\`；日志在 `%LOCALAPPDATA%\Voice2SRT\logs\voice2srt.log`。
+- 可直接删除/替换 `dist\Voice2SRT` 目录升级或卸载，不会删除 `%APPDATA%`/`%LOCALAPPDATA%` 下的用户配置、日志与模型。
+- 重新打包：
+  ```powershell
+  uv pip install --python .venv312\Scripts\python.exe pyinstaller
+  powershell -ExecutionPolicy Bypass -File scripts\build_m9.ps1 -Clean
+  ```
+- 非交互冒烟诊断（创建正常主窗口并经相同控制器跑真实流水线，输出 JSON 报告）：
+  ```powershell
+  .\dist\Voice2SRT\Voice2SRT.exe --voice2srt-smoke <audio.mp3|wav> <output_dir> <result.json> [model_id]
+  ```
+- 已知限制/故障排查：包体积较大、未代码签名（SmartScreen 可能提示未知发布者）、目录式交付无安装器/卸载器；若启动失败请检查 `%LOCALAPPDATA%\Voice2SRT\logs\voice2srt.log` 或运行上述 `--voice2srt-smoke` 查看 JSON 错误。详见 [M9 打包与交付报告](docs/m9-report.md)。
+
+### 方式二：源码环境
 
 ```powershell
 .\.venv312\Scripts\python.exe main.py
@@ -82,8 +105,8 @@ voice2srt/          应用包
   subtitle/         采样级时间换算、停顿分类、字幕条切分、字幕条校验与 SRT 写出
 tests/              单元测试（unit / fixture / gpu / slow 标记；tests/adapters、tests/audio、tests/text、tests/gpu）
 resources/          默认模型清单模板 models.default.toml 与内置 VAD 模型 resources/vad/
-docs/               设计、模型评估、开发计划、验收记录、M0/M2/M3/M4/M5/M6/M7/M8 报告
-scripts/            M0 环境脚本、冒烟脚本、M2 ModelScope 真实下载验证脚本、M8 夹具生成与验收脚本
+docs/               设计、模型评估、开发计划、验收记录、M0/M2/M3/M4/M5/M6/M7/M8/M9 报告与 UAT 修复记录
+scripts/            M0 环境脚本、冒烟脚本、M2 ModelScope 真实下载验证脚本、M8 夹具生成与验收脚本、M9 打包脚本
 ```
 
 > `samples/` 中的大体积音频仅保留在本地，不纳入 Git；`artifacts/`、`.venv312/` 同样被忽略。

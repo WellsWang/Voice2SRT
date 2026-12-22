@@ -1,8 +1,8 @@
 # Voice2SRT 设计文档
 
-- 版本：v1.3
+- 版本：v1.4
 - 日期：2026-12-22
-- 状态：M1–M8 已完成；UAT 反馈修复已完成（中文空格清理、按停顿标点逐条拆句、英文后中文数字转阿拉伯数字、默认单行字幕无换行），详见 [UAT 修复记录](uat-fixes.md)；T6.7 独立中文数字 ITN 仍按验收决定豁免；M9 打包交付（P1）未实施
+- 状态：M1–M9 已完成；UAT 反馈修复（中文空格清理、按停顿标点逐条拆句、英文后中文数字转阿拉伯数字、默认单行字幕无换行）与 PyInstaller onedir 打包交付已完成，详见 [UAT 修复记录](uat-fixes.md)、[M9 打包与交付报告](m9-report.md)；T6.7 独立中文数字 ITN 仍按验收决定豁免
 - 变更记录：
   - v0.1：音频解码、本地识别、采样级时间轴、停顿断句、标点开关、SRT 输出。
   - v0.2：新增“识别模型”下拉菜单、本地模型标识“（本地）”、缺失模型确认下载、下载进度与下载完成后启用流程。
@@ -17,8 +17,9 @@
   - v1.1（M8 验收澄清）：完整 `sample.mp3` 1.7B/0.6B 实测与 27 条夹具验证后，默认阈值/版式配置保持不变（`PauseConfig 0.65/0.25/0.50`、`LayoutConfig 6 s/2 行/16/42`）；`text/punctuation.py` 增加 `split_word_token()` 处理对齐器跨标点合并词元（如 `devpty，SSH`），保持单元时间与边界不变、仅拆分显示 token 供标点开关过滤与换行，修复重复/超宽缺陷；验收决定首版接受模型原生数字形式（中文数字豁免，T6.7 ITN 不启用）；1.7B 保持默认（完整样例无 OOM），Fun-ASR POC 未触发。详见 [M8 实施与验证报告](m8-report.md) 与 [验收记录](acceptance.md)。
   - v1.2（UAT 修复）：`text/normalize.py` 在 ASR 后、对齐前清理中文之间/中文标点旁空格，并把紧邻英文字母/数字的中文数字串转阿拉伯数字（`Freedom一百 → Freedom 100`、`ADM三A → ADM3A`、`ASR三三 → ASR33` 等；`coding一个游戏` 等 lexical 词不误改）；对齐阶段对英文旁标点插入保护空格并将单元字符偏移映射回规范文本，避免 `Terminal，Linux` 被对齐器合并成单一单元；`LayoutConfig.split_on_punctuation`（默认 `true`）按文本停顿标点（逗号、顿号、句号、问号/感叹号、分号、冒号、省略号）逐条断句；模型原文已有逗号/句号在 `NONE` 停顿边界保留不再删除，避免英文粘连并保证按标点断句。独立中文数字 ITN 豁免不变。详见 [UAT 修复记录](uat-fixes.md)。
   - v1.3（UAT 单行字幕）：`LayoutConfig.single_line`（默认 `true`）让每条字幕文本只输出一行，不再按 16 汉字宽度自动折行，避免中文词语在字间被拆开（如“技/术”）；6 秒时长限制与标点/停顿断句继续生效，`single_line=false` 恢复旧两行换行与行宽禁则行为。
+  - v1.4（M9 打包交付）：PyInstaller 6.22.3 `onedir/windowed` 打包 `dist\Voice2SRT\Voice2SRT.exe`，内置 Python/PyTorch CUDA/transformers/qwen_asr/onnxruntime/FFmpeg/Silero VAD/默认模型模板，不含模型权重与用户配置；frozen 模式 ASR/对齐阶段子进程通过同一可执行文件的 `--voice2srt-stage <asr|align>` 自派发保持进程隔离；`--voice2srt-smoke` 提供非交互真实窗口/真实流水线冒烟；`scripts/build_m9.ps1` 为可复现构建入口。详见 [M9 打包与交付报告](m9-report.md)。
 
-相关文档：[模型选择评估](model-selection.md)、[M0 可行性验证报告](m0-feasibility.md)、[M2 实施与验证报告](m2-report.md)、[M3 实施与验证报告](m3-report.md)、[M4 实施与验证报告](m4-report.md)、[M5 实施与验证报告](m5-report.md)、[M6 实施与验证报告](m6-report.md)、[M7 实施与验证报告](m7-report.md)、[M8 实施与验证报告](m8-report.md)、[UAT 修复记录](uat-fixes.md)、[验收记录](acceptance.md)
+相关文档：[模型选择评估](model-selection.md)、[M0 可行性验证报告](m0-feasibility.md)、[M2 实施与验证报告](m2-report.md)、[M3 实施与验证报告](m3-report.md)、[M4 实施与验证报告](m4-report.md)、[M5 实施与验证报告](m5-report.md)、[M6 实施与验证报告](m6-report.md)、[M7 实施与验证报告](m7-report.md)、[M8 实施与验证报告](m8-report.md)、[UAT 修复记录](uat-fixes.md)、[M9 打包与交付报告](m9-report.md)、[验收记录](acceptance.md)
 
 ---
 

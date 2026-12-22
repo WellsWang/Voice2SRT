@@ -122,6 +122,37 @@ def classify_process_failure(stage: str, returncode: int, stderr_text: str) -> V
     return ModelInferenceError(f"{label}子进程异常退出（退出码 {returncode}）：{summary}")
 
 
+STAGE_FLAG = "--voice2srt-stage"
+
+
+def build_stage_command(
+    stage: str,
+    request_path: Path | str,
+    result_path: Path | str,
+    error_path: Path | str,
+    status_path: Path | str,
+    *,
+    python_executable: str | None = None,
+    frozen: bool | None = None,
+) -> list[str]:
+    """Build the child-process command for a stage (source or frozen app)."""
+    python_exe = python_executable or sys.executable
+    stage_args = [
+        "--request",
+        str(request_path),
+        "--result",
+        str(result_path),
+        "--error",
+        str(error_path),
+        "--status",
+        str(status_path),
+    ]
+    is_frozen = bool(getattr(sys, "frozen", False)) if frozen is None else bool(frozen)
+    if is_frozen and python_executable is None:
+        return [python_exe, STAGE_FLAG, stage, *stage_args]
+    return [python_exe, "-m", f"voice2srt.workers.{stage}_stage", *stage_args]
+
+
 def _build_child_env(env: Mapping[str, str] | None) -> dict[str, str]:
     child_env = dict(os.environ if env is None else env)
     apply_offline_environment(child_env)
@@ -180,20 +211,14 @@ def run_stage_process(
             pass
     write_json_atomic(request_path, request)
 
-    python_exe = python_executable or sys.executable
-    command = [
-        python_exe,
-        "-m",
-        f"voice2srt.workers.{stage}_stage",
-        "--request",
-        str(request_path),
-        "--result",
-        str(result_path),
-        "--error",
-        str(error_path),
-        "--status",
-        str(status_path),
-    ]
+    command = build_stage_command(
+        stage,
+        request_path,
+        result_path,
+        error_path,
+        status_path,
+        python_executable=python_executable,
+    )
     child_env = _build_child_env(env)
     creationflags = 0
     if os.name == "nt":
@@ -396,11 +421,13 @@ class StageRunner:
 
 
 __all__ = [
+    "STAGE_FLAG",
     "AlignStageChunk",
     "AlignStageOutput",
     "AsrStageChunk",
     "AsrStageOutput",
     "StageRunner",
+    "build_stage_command",
     "classify_process_failure",
     "exception_from_stage_error",
     "run_stage_process",

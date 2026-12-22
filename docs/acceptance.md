@@ -1,13 +1,13 @@
 # Voice2SRT 验收记录（M8 / UAT）
 
-- 版本：v1.2
+- 版本：v1.3
 - 日期：2026-12-22
 - 对应计划：[开发计划](development-plan.md) 第 5 节验收矩阵
-- 详细实测报告：[M8 实施与验证报告](m8-report.md)、[UAT 修复记录](uat-fixes.md)
+- 详细实测报告：[M8 实施与验证报告](m8-report.md)、[UAT 修复记录](uat-fixes.md)、[M9 打包与交付报告](m9-report.md)
 
 ## 1. 验证基线
 
-- 默认测试：`.\\.venv312\\Scripts\\python.exe -m pytest -m "not gpu" -q` → **569 passed, 1 deselected**（M8 为 515；UAT 修复新增空格/数字规范化、对齐空格映射、标点断句、单行字幕及回归覆盖）。
+- 默认测试：`.\\.venv312\\Scripts\\python.exe -m pytest -m "not gpu" -q` → **575 passed, 1 deselected**（M8 为 515；UAT 修复新增规范化/标点断句/单行字幕回归，M9 新增 `tests/test_packaging.py` 6 项 frozen 阶段命令/入口/资源检查）。
 - GPU/真实模型测试：`tests/gpu/test_qwen3_gpu.py`（M5 30 秒样例 0.6B/1.7B 独立子进程）通过；M7 真实 0.6B 主窗口 30 秒 E2E 19.55 s 写出 7 条字幕；M8/UAT 修复后完整 `samples/sample.mp3` 0.6B（93.33 s，331 条）/ 1.7B（108.81 s，323 条）全部写出 SRT，0 重叠、全部单行无换行（`multiline_blocks=0`）、0 条内停顿标点、中文字符间空格 0；27 条夹具真实批量运行（0.6B 23/27、1.7B 24/27）；离线环境+不可用代理 3 条夹具通过。
 - 真实数据/产物：`artifacts/m8/full_06b/`、`full_17b/`、`artifacts/m8/fixtures/`、`fixtures_06b.json`、`fixtures_17b.json`、`artifacts/m5/`、`artifacts/m6/`、`artifacts/m7/`（均在本地，不纳入 Git）。
 
@@ -43,6 +43,13 @@
 - 单行字幕：`LayoutConfig.single_line=True`，每条字幕只输出一行且不自动插入换行（示例第 16 条 `设备小型化一直是技术演进的核心方向，` 不再拆开“技术”）；完整样例两模型 `multiline_blocks=0`，6 秒时长与标点断句继续生效；`single_line=false` 保留旧两行换行/行宽禁则实现与测试。
 - 自动化：**569 passed, 1 deselected**；27 条夹具 0.6B 23/27、1.7B 24/27；完整样例 0.6B 93.33 s/331 条、1.7B 108.81 s/323 条，0 重叠/全部单行无换行/UTF-8 BOM+CRLF。详见 [UAT 修复记录](uat-fixes.md)。
 
-## 5. 结论
+## 5. M9 打包与干净环境冒烟
 
-- 核心功能需求 FR-01、FR-04～FR-08、FR-10 自动化与真实流程证据完整通过；FR-02/FR-03 的规则、离线加载、对齐覆盖与客观时间指标通过，人工听测/人工逐词标注项待人工签字；FR-06/FR-09 的真实鼠标/资源管理器交互待人工目视确认。无未声明的功能缺失或静默降级；独立中文数字豁免与省略号模型限制已明确记录；UAT 3 项反馈已修复并完成真实模型复测。
+- 目录式打包产物：`dist\Voice2SRT\Voice2SRT.exe`（7,306 文件，5,187,700,411 字节 ≈ 4,947.4 MiB；`Voice2SRT.exe` SHA256 `FE891BD9CB4954C2F696B354C7E33A31693F00FF4D6F9E869E83AA50FC7AE7F5`），内置 FFmpeg/Silero VAD/默认模型模板，模型权重数为 0。
+- 当前环境真实冒烟：真实 `Qwen3-ASR-1.7B（本地）`+对齐器转写 30 秒 `e2e_clip.wav` 成功，墙钟 51.2 s/应用内 48.41 s，13 条字幕、918 字节 SRT，UTF-8 BOM+CRLF，单行无换行。
+- 干净用户目录冒烟（全新 `APPDATA`/`LOCALAPPDATA` + 预置本地模型 junction）：首次启动自动生成 `models.toml`/`models.last_good.toml`；真实转写成功（26.1 s 墙钟/24.45 s 应用内，13 条、918 字节）；安装目录前后逐路径+大小完全一致（零写入）；日志/临时目录在用户目录且无工作区残留；未重复 4.7 GB 真实下载（按 T9.2 使用预置模型目录）。
+- 详见 [M9 打包与交付报告](m9-report.md)。已知限制：包体积约 4.95 GiB、无代码签名/自定义图标、目录式无安装器/卸载器。
+
+## 6. 结论
+
+- 核心功能需求 FR-01、FR-04～FR-08、FR-10 自动化与真实流程证据完整通过；FR-02/FR-03 的规则、离线加载、对齐覆盖与客观时间指标通过，人工听测/人工逐词标注项待人工签字；FR-06/FR-09 的真实鼠标/资源管理器交互待人工目视确认。无未声明的功能缺失或静默降级；独立中文数字豁免与省略号模型限制已明确记录；UAT 3 项反馈与单行字幕已修复并完成真实模型复测；M9 目录式打包与干净环境真实转写冒烟通过，模型/配置与安装目录分离。
